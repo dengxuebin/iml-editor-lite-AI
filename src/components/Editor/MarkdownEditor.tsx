@@ -25,6 +25,8 @@ import { extractHeadings } from '../../utils/outline';
 import { loadMermaid } from '../../utils/mermaidLoader';
 import { openWikiLink } from '../../utils/wikiOpen';
 import { dataUrlFold } from './dataUrlFold';
+import { TranslationDialog } from './dialogs/TranslationDialog';
+import { Languages } from 'lucide-react';
 import '../styles/editor.css';
 
 /** 每个标签页在源码区滚到哪：所有标签页共用一个编辑器，不记的话切过去就是上一篇的位置（#11） */
@@ -43,6 +45,12 @@ export const MarkdownEditor: React.FC = () => {
   const previewRef = useRef<HTMLDivElement>(null);
   // CodeMirror 的 view 是挂载后才创建的：放进 state，依赖它的 effect（滚动同步）才能在它就绪时重跑
   const [cmView, setCmView] = useState<EditorView | null>(null);
+  const [sourceSelection, setSourceSelection] = useState<{
+    tabId: string; from: number; to: number; text: string; docText: string; left: number; top: number;
+  } | null>(null);
+  const [translation, setTranslation] = useState<{
+    tabId: string; from: number; to: number; text: string; docText: string;
+  } | null>(null);
 
   const isDark =
     appearanceMode === 'dark' ||
@@ -191,7 +199,26 @@ export const MarkdownEditor: React.FC = () => {
         // 状态栏的「选中 N 字」
         if (update.selectionSet || update.docChanged) {
           const { from, to } = update.state.selection.main;
-          useAppStore.getState().setSelectionText(from === to ? '' : update.state.sliceDoc(from, to));
+          const selectedText = from === to ? '' : update.state.sliceDoc(from, to);
+          useAppStore.getState().setSelectionText(selectedText);
+          if (update.docChanged) {
+            setSourceSelection(null);
+          } else if (selectedText && !useAppStore.getState().search.query && activeTabId) {
+            const coords = update.view.coordsAtPos(to);
+            if (coords) {
+              setSourceSelection({
+                tabId: activeTabId,
+                from,
+                to,
+                text: selectedText,
+                docText: update.state.doc.toString(),
+                left: Math.max(8, Math.min(coords.right + 8, window.innerWidth - 112)),
+                top: Math.max(8, coords.top - 38),
+              });
+            }
+          } else {
+            setSourceSelection(null);
+          }
         }
         if (!useAppStore.getState().search.query) return;
         if (update.docChanged) recomputeMatches(update.view);
@@ -342,6 +369,39 @@ export const MarkdownEditor: React.FC = () => {
 
   return (
     <div className="md-split">
+      {sourceSelection && (
+        <button
+          className="btn btn-primary btn-sm"
+          style={{ position: 'fixed', left: sourceSelection.left, top: sourceSelection.top, zIndex: 1000, display: 'inline-flex', alignItems: 'center', gap: 6 }}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            setTranslation({
+              tabId: sourceSelection.tabId,
+              from: sourceSelection.from,
+              to: sourceSelection.to,
+              text: sourceSelection.text,
+              docText: sourceSelection.docText,
+            });
+            setSourceSelection(null);
+          }}
+        ><Languages size={14} /> AI 翻译</button>
+      )}
+      {translation && (
+        <TranslationDialog
+          sourceText={translation.text}
+          onClose={() => setTranslation(null)}
+          onApply={(translatedText) => {
+            const view = editorRef.current?.view;
+            if (!view || activeTabId !== translation.tabId) return false;
+            if (view.state.doc.toString() !== translation.docText) return false;
+            view.dispatch({
+              changes: { from: translation.from, to: translation.to, insert: translatedText },
+              selection: { anchor: translation.from + translatedText.length },
+            });
+            return true;
+          }}
+        />
+      )}
       <div className="md-pane md-pane--source">
         <div className="md-pane__header">SOURCE CODE</div>
         <div className="md-pane__body md-editor-source">
