@@ -55,9 +55,10 @@ export const EditorBubbleMenu: React.FC<Props> = ({ editor, onToggleCodeBlock, o
           <button
             onMouseDown={(e) => e.preventDefault()}
             onClick={onTranslate}
-            className="toolbar-icon-btn"
-            title="AI 翻译"
-          ><Languages size={16} /></button>
+            className="toolbar-btn"
+            title="翻译选中文字"
+            aria-label="翻译选中文字"
+          ><Languages size={14} /> 翻译</button>
         </div>
         {editor.isActive('codeBlock') && (
           <>

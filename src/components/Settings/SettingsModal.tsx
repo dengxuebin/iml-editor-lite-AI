@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { X, Moon, Sun, Monitor, Palette, Power, Save, Trash2, AlertTriangle, Coffee, Type, ImageDown, FileImage, Link2, SpellCheck, Captions } from 'lucide-react';
+import { X, Moon, Sun, Monitor, Palette, Power, Save, Trash2, AlertTriangle, Coffee, Type, ImageDown, FileImage, Link2, SpellCheck, Captions, Languages, KeyRound } from 'lucide-react';
+import { getSessionApiKey, setSessionApiKey } from '../../shared/aiSession';
 import { useAppStore, THEME_PRESETS, EDITOR_FONTS, PAGE_WIDTHS, DEFAULT_EDITOR_PREFS, normalizeEditorPrefs, applyEditorPrefs, normalizeImageStorage, type EditorPrefs, type ImageStorage } from '../../stores/appStore';
 import { useShallow } from 'zustand/react/shallow';
 
@@ -40,7 +41,11 @@ export const SettingsModal: React.FC<Props> = ({ onClose }) => {
     fetchLinkTitle: true,
     spellcheck: false,
     showImageCaption: false,
+    aiBaseUrl: 'http://127.0.0.1:8090/v1',
+    aiModel: '',
+    aiTargetLanguage: '简体中文',
   });
+  const [apiKey, setApiKey] = useState(getSessionApiKey());
 
   // 从磁盘加载并预览
   useEffect(() => {
@@ -58,7 +63,11 @@ export const SettingsModal: React.FC<Props> = ({ onClose }) => {
         fetchLinkTitle: settings.fetchLinkTitle ?? true,
         spellcheck: !!settings.spellcheck,
         showImageCaption: !!settings.showImageCaption,
+        aiBaseUrl: typeof settings.aiBaseUrl === 'string' && settings.aiBaseUrl ? settings.aiBaseUrl : 'http://127.0.0.1:8090/v1',
+        aiModel: typeof settings.aiModel === 'string' ? settings.aiModel : '',
+        aiTargetLanguage: typeof settings.aiTargetLanguage === 'string' && settings.aiTargetLanguage ? settings.aiTargetLanguage : '简体中文',
       });
+      setApiKey(getSessionApiKey());
       applyAppearance(settings.appearanceMode || 'light');
       setTheme(settings.themeId || 'indigo');
     });
@@ -109,6 +118,8 @@ export const SettingsModal: React.FC<Props> = ({ onClose }) => {
     }
   };
   const handleSave = async () => {
+    // API Key 只保存在当前运行会话的内存中，不写入设置文件。
+    setSessionApiKey(apiKey.trim());
     await window.api.app.saveSettings({ ...local });
     if (!isStandalone) await loadSettings();
     close();
@@ -222,6 +233,37 @@ export const SettingsModal: React.FC<Props> = ({ onClose }) => {
                 {toggleRow('fetchLinkTitle', <Link2 size={18} color="var(--text-muted)" />, '粘贴网址时取网页标题', '贴进来的只是一个网址时，访问它一次取标题，变成 [标题](网址)')}
                 <div className="settings-divider" />
                 {toggleRow('spellcheck', <SpellCheck size={18} color="var(--text-muted)" />, '拼写检查', '用系统词典给拼错的英文单词标红；中文文档建议关闭')}
+              </div>
+            </section>
+
+            <section>
+              <h3 className="settings-section-title"><Languages size={14} /> AI 翻译配置</h3>
+              <div className="settings-card">
+                <div className="col gap-10">
+                  <div>
+                    <label className="text-sm text-secondary fw-500">API Base URL</label>
+                    <input value={local.aiBaseUrl} onChange={(e) => setLocal((s) => ({ ...s, aiBaseUrl: e.target.value }))} placeholder="http://127.0.0.1:8090/v1" className="field-input field-input--xs" spellCheck={false} />
+                  </div>
+                  <div>
+                    <label className="text-sm text-secondary fw-500">模型名称（Model）</label>
+                    <input value={local.aiModel} onChange={(e) => setLocal((s) => ({ ...s, aiModel: e.target.value }))} placeholder="填写 llama.cpp /v1/models 返回的模型 ID" className="field-input field-input--xs" spellCheck={false} />
+                  </div>
+                  <div>
+                    <label className="text-sm text-secondary fw-500">目标语言</label>
+                    <select value={local.aiTargetLanguage} onChange={(e) => setLocal((s) => ({ ...s, aiTargetLanguage: e.target.value }))} className="field-input field-input--xs">
+                      <option value="简体中文">简体中文</option>
+                      <option value="繁體中文">繁體中文</option>
+                      <option value="English">English</option>
+                      <option value="日本語">日本語</option>
+                      <option value="한국어">한국어</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-sm text-secondary fw-500"><KeyRound size={13} /> API Key <span className="text-muted fw-400">（可留空）</span></label>
+                    <input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="本地 llama.cpp 通常留空" className="field-input field-input--xs" autoComplete="off" />
+                  </div>
+                  <p className="text-xs text-muted">llama.cpp 示例：http://127.0.0.1:8090/v1。API Key 不会写入设置文件，仅在本次应用运行期间保留；保存后，选中文字即可自动翻译。</p>
+                </div>
               </div>
             </section>
 

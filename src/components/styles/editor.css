@@ -1108,19 +1108,27 @@ span > .source-node__input { display: inline-block; width: auto; min-width: 160p
 .cm-data-url-fold { padding: 0 5px; border-radius: 4px; background-color: var(--bg-hover-editor); color: var(--text-muted); font-size: 0.85em; white-space: nowrap; }
 
 
-/* ── AI 划词翻译 ─────────────────────────────────────────────── */
-.ai-translation-dialog { width: min(720px, calc(100vw - 32px)); max-height: min(88vh, 860px); overflow: hidden; }
-.ai-translation-dialog .image-dialog__body { overflow-y: auto; max-height: calc(88vh - 72px); }
-.ai-translation-dialog .image-dialog__head { align-items: center; }
-.ai-translation-dialog .modal-title { display: inline-flex; align-items: center; gap: 8px; }
-.ai-translation-config { display: flex; flex-direction: column; gap: 10px; padding-bottom: 4px; }
-.ai-translation-config__row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.ai-translation-text { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 180px; overflow-y: auto; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--bg-page); color: var(--text-primary); padding: 10px 12px; font-size: 13px; line-height: 1.65; }
-.ai-translation-text--source { max-height: 120px; color: var(--text-secondary); }
+/* ── AI 划词翻译浮窗 ───────────────────────────────────────────── */
+.ai-translation-popover {
+  position: fixed; z-index: 1400; width: min(430px, calc(100vw - 24px)); max-height: min(72vh, 560px);
+  display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--border-subtle);
+  border-radius: 14px; background: var(--bg-elevated); color: var(--text-primary);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.24), 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+.ai-translation-popover__head { display: flex; align-items: center; gap: 8px; padding: 11px 13px; border-bottom: 1px solid var(--border-subtle); flex: 0 0 auto; }
+.ai-translation-popover__title { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 650; }
+.ai-translation-popover__count { color: var(--text-muted); font-size: 11px; margin-left: auto; }
+.ai-translation-popover__close { display: flex; align-items: center; justify-content: center; padding: 4px; border: 0; border-radius: 6px; background: transparent; color: var(--text-muted); cursor: pointer; }
+.ai-translation-popover__close:hover { background: var(--bg-hover); color: var(--text-primary); }
+.ai-translation-popover__body { display: flex; flex-direction: column; gap: 7px; padding: 11px 13px; overflow-y: auto; min-height: 0; }
+.ai-translation-popover__label { display: flex; align-items: center; justify-content: space-between; font-size: 11px; font-weight: 650; color: var(--text-secondary); }
+.ai-translation-popover__loading { display: inline-flex; align-items: center; gap: 5px; color: var(--text-muted); font-weight: 400; }
+.ai-translation-text { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 180px; overflow-y: auto; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--bg-page); color: var(--text-primary); padding: 9px 11px; font-size: 13px; line-height: 1.65; }
+.ai-translation-text--source { max-height: 88px; color: var(--text-secondary); }
+.ai-translation-text--result { min-height: 58px; max-height: min(32vh, 220px); }
 .ai-translation-error { padding: 8px 10px; border-radius: 6px; color: #b42318; background: rgba(180, 35, 24, 0.08); font-size: 12px; white-space: pre-wrap; }
 .ai-translation-spin { animation: ai-translation-rotate 1s linear infinite; }
+.ai-translation-popover__footer { display: flex; justify-content: flex-end; gap: 7px; padding: 10px 13px; border-top: 1px solid var(--border-subtle); flex: 0 0 auto; }
+.ai-translation-popover__footer .btn { display: inline-flex; align-items: center; gap: 5px; }
 @keyframes ai-translation-rotate { to { transform: rotate(360deg); } }
-@media (max-width: 560px) {
-  .ai-translation-config__row { grid-template-columns: 1fr; }
-  .ai-translation-dialog .dialog-buttons, .ai-translation-dialog .image-dialog__body > .row { flex-wrap: wrap; }
-}
+@media (max-width: 560px) { .ai-translation-popover__footer { flex-wrap: wrap; } }

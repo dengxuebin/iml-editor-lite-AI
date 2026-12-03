@@ -70,6 +70,7 @@ export const TiptapEditor: React.FC = () => {
   const [showImageDialog, setShowImageDialog] = useState(false);
   const [translation, setTranslation] = useState<{
     tabId: string; from: number; to: number; text: string; docJSON: string;
+    position: { left: number; top: number };
   } | null>(null);
   const editorRef = useRef<any>(null);
   const activeTabIdRef = useRef<string | null>(null);
@@ -387,12 +388,20 @@ export const TiptapEditor: React.FC = () => {
     if (!editor || !activeTabIdRef.current) return;
     const { from, to, empty } = editor.state.selection;
     if (empty) return;
+    const coords = editor.view.coordsAtPos(to);
+    const popoverHeight = 360;
+    const left = Math.max(12, Math.min(coords.left, window.innerWidth - 444));
+    const preferredTop = coords.bottom + 10;
+    const top = preferredTop + popoverHeight <= window.innerHeight
+      ? preferredTop
+      : Math.max(12, coords.top - popoverHeight - 10);
     setTranslation({
       tabId: activeTabIdRef.current,
       from,
       to,
       text: editor.state.doc.textBetween(from, to, '\n'),
       docJSON: JSON.stringify(editor.state.doc.toJSON()),
+      position: { left, top },
     });
   }, [editor]);
 
@@ -703,6 +712,7 @@ export const TiptapEditor: React.FC = () => {
         {translation && (
           <TranslationDialog
             sourceText={translation.text}
+            position={translation.position}
             onClose={() => setTranslation(null)}
             onApply={(translatedText) => {
               if (!editor || editor.isDestroyed || activeTabIdRef.current !== translation.tabId) return false;

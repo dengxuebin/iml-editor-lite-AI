@@ -50,6 +50,7 @@ export const MarkdownEditor: React.FC = () => {
   } | null>(null);
   const [translation, setTranslation] = useState<{
     tabId: string; from: number; to: number; text: string; docText: string;
+    position: { left: number; top: number };
   } | null>(null);
 
   const isDark =
@@ -381,6 +382,10 @@ export const MarkdownEditor: React.FC = () => {
               to: sourceSelection.to,
               text: sourceSelection.text,
               docText: sourceSelection.docText,
+              position: {
+                left: Math.max(12, Math.min(sourceSelection.left, window.innerWidth - 444)),
+                top: Math.max(12, Math.min(sourceSelection.top + 42, window.innerHeight - 330)),
+              },
             });
             setSourceSelection(null);
           }}
@@ -389,6 +394,7 @@ export const MarkdownEditor: React.FC = () => {
       {translation && (
         <TranslationDialog
           sourceText={translation.text}
+          position={translation.position}
           onClose={() => setTranslation(null)}
           onApply={(translatedText) => {
             const view = editorRef.current?.view;
