@@ -15,7 +15,7 @@ use std::{
 
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use percent_encoding::percent_decode_str;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use tauri::{
     http::{header, Request as HttpRequest, Response as HttpResponse, StatusCode},
@@ -831,6 +831,103 @@ fn clipboard_write_html(html: String, text: String) -> Result<(), String> {
     arboard::Clipboard::new().map_err(err)?.set_html(html, Some(text)).map_err(err)
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AiTranslateRequest {
+    base_url: String,
+    api_key: String,
+    model: String,
+    text: String,
+    target_language: String,
+}
+
+fn is_local_ai_http_url(url: &str) -> bool {
+    let Some(authority) = url.strip_prefix("http://") else { return false };
+    let host = authority.split('/').next().unwrap_or("").split(':').next().unwrap_or("");
+    matches!(host.to_ascii_lowercase().as_str(), "localhost" | "127.0.0.1")
+}
+
+/// OpenAI Chat Completions 兼容接口。同步 ureq 请求放进阻塞线程，不占用 Tauri async executor。
+#[tauri::command]
+async fn ai_translate(request: AiTranslateRequest) -> Result<String, String> {
+    let base_url = request.base_url.trim().trim_end_matches('/').to_string();
+    if request.text.trim().is_empty() {
+        return Err("没有选中需要翻译的文字".into());
+    }
+    if request.text.chars().count() > 12000 {
+        return Err("选中文字超过 12,000 字符，请分段翻译".into());
+    }
+    if request.model.trim().is_empty() || request.target_language.trim().is_empty() {
+        return Err("请填写模型名称和目标语言".into());
+    }
+    if !base_url.starts_with("https://") && !is_local_ai_http_url(&base_url) {
+        return Err("远程模型服务必须使用 HTTPS；HTTP 仅允许 localhost 本地模型".into());
+    }
+    if base_url.contains('?') || base_url.contains('#') {
+        return Err("API Base URL 不应包含查询参数或片段".into());
+    }
+
+    let endpoint = if base_url.ends_with("/chat/completions") {
+        base_url
+    } else {
+        format!("{base_url}/chat/completions")
+    };
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let agent = ureq::AgentBuilder::new()
+            .timeout(Duration::from_secs(120))
+            .redirects(0)
+            .build();
+
+        let system_prompt = format!(
+            "你是一位专业的学术翻译专家。请将用户提供的文本翻译成{}。            准确保留原文含义，不随意删减、总结或扩写。            保持专业术语、逻辑关系、段落结构和原文语气。            保留必要的 Markdown 格式、链接和代码。            只返回译文，不要添加解释、标题或开场白。",
+            request.target_language.trim()
+        );
+        let payload = json!({
+            "model": request.model.trim(),
+            "messages": [
+                { "role": "system", "content": system_prompt },
+                { "role": "user", "content": request.text }
+            ]
+        });
+
+        let mut call = agent
+            .post(&endpoint)
+            .set("Content-Type", "application/json");
+        if !request.api_key.trim().is_empty() {
+            call = call.set("Authorization", &format!("Bearer {}", request.api_key.trim()));
+        }
+
+        let response = match call.send_string(&payload.to_string()) {
+            Ok(response) => response,
+            Err(ureq::Error::Status(code, response)) => {
+                let mut body = String::new();
+                let _ = response.into_reader().take(16 * 1024).read_to_string(&mut body);
+                return Err(format!("模型接口返回 HTTP {code}: {body}"));
+            }
+            Err(ureq::Error::Transport(error)) => {
+                return Err(format!("模型连接失败：{error}"));
+            }
+        };
+
+        let mut body = String::new();
+        response.into_reader().take(1024 * 1024).read_to_string(&mut body).map_err(err)?;
+        let result: Value = serde_json::from_str(&body).map_err(err)?;
+        let translated = result
+            .pointer("/choices/0/message/content")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        if translated.is_empty() {
+            return Err("模型没有返回有效译文，请确认服务兼容 OpenAI Chat Completions API".into());
+        }
+        Ok(translated)
+    })
+    .await
+    .map_err(err)?
+}
+
 // ── 本地图片协议 iml-asset:// ────────────────────────────────────────────────
 
 fn asset_mime(path: &Path) -> Option<&'static str> {
@@ -1078,6 +1175,7 @@ pub fn run() {
             open_files_watch,
             fetch_page_head,
             fetch_image,
+            ai_translate,
             fetch_releases,
             image_to_webp,
             clipboard_read_image,
