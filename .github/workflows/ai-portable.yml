@@ -1,0 +1,74 @@
+name: Build AI portable ZIP
+
+on:
+  push:
+    branches:
+      - ai-translation-portable
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows-x64:
+    name: Build Windows x64 portable
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ai-translation-portable
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check
+        run: npm run check
+
+      - name: Build Windows x64
+        run: npx tauri build --target x86_64-pc-windows-msvc --bundles nsis
+
+      - name: Smoke test and pack portable ZIP
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path "src-tauri/target/x86_64-pc-windows-msvc/release/iml-editor.exe").Path
+          $out = Join-Path $env:GITHUB_WORKSPACE "iML-Editor-Lite-AI-Portable.zip"
+          $started = Get-Date
+          $app = Start-Process -FilePath $exe -PassThru
+          $webview = $null
+          foreach ($second in 1..45) {
+            Start-Sleep -Seconds 1
+            if ($app.HasExited) { throw "应用启动后 $second 秒退出" }
+            if (-not $webview) { $webview = Get-Process -Name msedgewebview2 -ErrorAction SilentlyContinue }
+            if ($webview -and $second -ge 10) { break }
+          }
+          Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
+          if (-not $webview) { throw "应用进程存在，但 WebView2 没有启动" }
+          $stage = Join-Path $env:RUNNER_TEMP "iml-ai-portable"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item $exe (Join-Path $stage "iml-editor.exe")
+          Compress-Archive -LiteralPath (Join-Path $stage "iml-editor.exe") -DestinationPath $out -CompressionLevel Optimal -Force
+          Get-Item $out | Format-List Name,Length,FullName
+
+      - name: Upload portable ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: iML-Editor-Lite-AI-Portable
+          path: iML-Editor-Lite-AI-Portable.zip
+          if-no-files-found: error
+          retention-days: 30
