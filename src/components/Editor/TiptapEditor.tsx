@@ -13,6 +13,7 @@ import { EditorToolbar } from './EditorToolbar';
 import { EditorBubbleMenu } from './EditorBubbleMenu';
 import { PromptDialog, PromptDialogProps } from './dialogs/PromptDialog';
 import { ImageInsertDialog } from './dialogs/ImageInsertDialog';
+import { TranslationDialog } from './dialogs/TranslationDialog';
 import { SlashMenu } from './SlashMenu';
 import { createSlashItems, filterSlashItems } from './slashItems';
 import { slashMenuRegistry, SlashItem } from '../../extensions/SlashCommand';
@@ -67,6 +68,9 @@ export const TiptapEditor: React.FC = () => {
   const activeTab = tabs.find(t => t.id === activeTabId);
   const [prompt, setPrompt] = useState<PromptDialogProps | null>(null);
   const [showImageDialog, setShowImageDialog] = useState(false);
+  const [translation, setTranslation] = useState<{
+    tabId: string; from: number; to: number; text: string; docJSON: string;
+  } | null>(null);
   const editorRef = useRef<any>(null);
   const activeTabIdRef = useRef<string | null>(null);
   // Tracks the previous editor instance to detect fresh mounts (e.g. after mode switch)
@@ -379,6 +383,19 @@ export const TiptapEditor: React.FC = () => {
     }
   }, [editor]);
 
+  const openTranslation = useCallback(() => {
+    if (!editor || !activeTabIdRef.current) return;
+    const { from, to, empty } = editor.state.selection;
+    if (empty) return;
+    setTranslation({
+      tabId: activeTabIdRef.current,
+      from,
+      to,
+      text: editor.state.doc.textBetween(from, to, '\n'),
+      docJSON: JSON.stringify(editor.state.doc.toJSON()),
+    });
+  }, [editor]);
+
   useEffect(() => {
     editorRef.current = editor;
   }, [editor]);
@@ -683,6 +700,21 @@ export const TiptapEditor: React.FC = () => {
             onHover={(index) => setSlash((prev) => (prev ? { ...prev, index } : prev))}
           />
         )}
+        {translation && (
+          <TranslationDialog
+            sourceText={translation.text}
+            onClose={() => setTranslation(null)}
+            onApply={(translatedText) => {
+              if (!editor || editor.isDestroyed || activeTabIdRef.current !== translation.tabId) return false;
+              if (JSON.stringify(editor.state.doc.toJSON()) !== translation.docJSON) return false;
+              editor.chain().focus().insertContentAt(
+                { from: translation.from, to: translation.to },
+                markdownToHtml(translatedText),
+              ).run();
+              return true;
+            }}
+          />
+        )}
         {showImageDialog && (
           <ImageInsertDialog
             onConfirm={async (rawSrc, alt) => {
@@ -722,6 +754,7 @@ export const TiptapEditor: React.FC = () => {
           <EditorBubbleMenu
             editor={editor}
             onToggleCodeBlock={toggleSmartCodeBlock}
+            onTranslate={openTranslation}
           />
 
         <EditorContent 
