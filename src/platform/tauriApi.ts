@@ -293,6 +293,10 @@ export function createTauriApi(): WindowApi {
       },
     },
 
+    ai: {
+      translate: (request) => invoke<string>('ai_translate', { request }),
+    },
+
     image: {
       toWebp: async (bytes, maxWidth, maxHeight, quality) => {
         try { return await rawInvoke<ArrayBuffer>('image_to_webp', bytes, { 'x-max-width': String(maxWidth), 'x-max-height': String(maxHeight), 'x-quality': String(quality) }); } catch (e) { console.warn('[image:toWebp]', e); return null; }
