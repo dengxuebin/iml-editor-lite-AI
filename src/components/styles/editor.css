@@ -1106,3 +1106,21 @@ span > .source-node__input { display: inline-block; width: auto; min-width: 160p
 
 /* ── 源码模式：写进文档里的图片，那一长串折成一个小标签（见 Editor/dataUrlFold.ts）── */
 .cm-data-url-fold { padding: 0 5px; border-radius: 4px; background-color: var(--bg-hover-editor); color: var(--text-muted); font-size: 0.85em; white-space: nowrap; }
+
+
+/* ── AI 划词翻译 ─────────────────────────────────────────────── */
+.ai-translation-dialog { width: min(720px, calc(100vw - 32px)); max-height: min(88vh, 860px); overflow: hidden; }
+.ai-translation-dialog .image-dialog__body { overflow-y: auto; max-height: calc(88vh - 72px); }
+.ai-translation-dialog .image-dialog__head { align-items: center; }
+.ai-translation-dialog .modal-title { display: inline-flex; align-items: center; gap: 8px; }
+.ai-translation-config { display: flex; flex-direction: column; gap: 10px; padding-bottom: 4px; }
+.ai-translation-config__row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.ai-translation-text { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 180px; overflow-y: auto; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--bg-page); color: var(--text-primary); padding: 10px 12px; font-size: 13px; line-height: 1.65; }
+.ai-translation-text--source { max-height: 120px; color: var(--text-secondary); }
+.ai-translation-error { padding: 8px 10px; border-radius: 6px; color: #b42318; background: rgba(180, 35, 24, 0.08); font-size: 12px; white-space: pre-wrap; }
+.ai-translation-spin { animation: ai-translation-rotate 1s linear infinite; }
+@keyframes ai-translation-rotate { to { transform: rotate(360deg); } }
+@media (max-width: 560px) {
+  .ai-translation-config__row { grid-template-columns: 1fr; }
+  .ai-translation-dialog .dialog-buttons, .ai-translation-dialog .image-dialog__body > .row { flex-wrap: wrap; }
+}
