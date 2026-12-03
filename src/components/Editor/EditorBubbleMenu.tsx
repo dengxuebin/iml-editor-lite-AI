@@ -5,16 +5,17 @@ import { BubbleMenu } from '@tiptap/react';
 import {
   Bold, Italic, Underline as UnderlineIcon, Code, Plus, Trash2, Columns, Rows, LayoutGrid,
   Type, ListOrdered, List, SquareCheck, Quote, FileCode,
-  AlignLeft, AlignCenter, AlignRight,
+  AlignLeft, AlignCenter, AlignRight, Languages,
 } from 'lucide-react';
 
 interface Props {
   editor: Editor;
   onToggleCodeBlock: () => void;
+  onTranslate: () => void;
 }
 
 /** 选中文本后的浮动菜单：格式，以及代码块语言与表格操作 */
-export const EditorBubbleMenu: React.FC<Props> = ({ editor, onToggleCodeBlock }) => (
+export const EditorBubbleMenu: React.FC<Props> = ({ editor, onToggleCodeBlock, onTranslate }) => (
     <BubbleMenu 
       editor={editor} 
       tippyOptions={{ 
@@ -50,6 +51,13 @@ export const EditorBubbleMenu: React.FC<Props> = ({ editor, onToggleCodeBlock })
           <button onClick={() => editor.chain().focus().toggleCode().run()} className={`toolbar-icon-btn ${editor.isActive('code') ? 'active' : ''}`} title="行内代码"><Code size={16} /></button>
           <button onClick={() => onToggleCodeBlock()} className={`toolbar-icon-btn ${editor.isActive('codeBlock') ? 'active' : ''}`} title="代码块"><FileCode size={16} /></button>
           <button onClick={() => editor.chain().focus().toggleBlockquote().run()} className={`toolbar-icon-btn ${editor.isActive('blockquote') ? 'active' : ''}`} title="引用"><Quote size={16} /></button>
+          <div className="toolbar-divider"></div>
+          <button
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={onTranslate}
+            className="toolbar-icon-btn"
+            title="AI 翻译"
+          ><Languages size={16} /></button>
         </div>
         {editor.isActive('codeBlock') && (
           <>
