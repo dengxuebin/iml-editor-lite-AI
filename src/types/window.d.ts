@@ -71,6 +71,15 @@ declare global {
         previewSettings: (settings: any) => void;
         revertSettings: () => void;
       };
+      ai: {
+        translate: (request: {
+          baseUrl: string;
+          apiKey: string;
+          model: string;
+          text: string;
+          targetLanguage: string;
+        }) => Promise<string>;
+      };
       appVersion: string;
       /** 本地图片地址的前缀（各平台写法不同）；测试里没有，退回 iml-asset://local/ */
       assetBase?: string;
