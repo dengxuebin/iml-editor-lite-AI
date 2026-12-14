@@ -838,7 +838,49 @@ struct AiTranslateRequest {
     api_key: String,
     model: String,
     text: String,
-    target_language: String,
+    /// auto: PLaMo model names use native PFML3; other models use OpenAI Chat Completions.
+    #[serde(default = "default_ai_api_mode")]
+    api_mode: String,
+}
+
+fn default_ai_api_mode() -> String {
+    "auto".to_string()
+}
+
+fn resolve_ai_api_mode(api_mode: &str, model: &str) -> Result<&'static str, String> {
+    match api_mode.trim().to_ascii_lowercase().as_str() {
+        "" | "auto" => {
+            if model.to_ascii_lowercase().contains("plamo") {
+                Ok("plamo_pfml3")
+            } else {
+                Ok("openai_chat")
+            }
+        }
+        "plamo" | "plamo_pfml3" | "pfml3" => Ok("plamo_pfml3"),
+        "openai" | "chat" | "chat_completions" | "openai_chat" => Ok("openai_chat"),
+        other => Err(format!("不支持的 AI 接口模式：{other}")),
+    }
+}
+
+fn ai_translation_endpoint(base_url: &str, api_mode: &str) -> String {
+    // 允许填写 /v1，也兼容用户误填完整的 Chat/Completions endpoint；
+    // 根据所选协议统一生成正确接口，避免出现 /v1/chat/completions/completions。
+    let root = base_url
+        .strip_suffix("/chat/completions")
+        .or_else(|| base_url.strip_suffix("/completions"))
+        .unwrap_or(base_url);
+    if api_mode == "plamo_pfml3" {
+        format!("{root}/completions")
+    } else {
+        format!("{root}/chat/completions")
+    }
+}
+
+fn make_plamo_pfml3_prompt(text: &str) -> String {
+    // PLaMo 3 Translate 原生数据集格式。lang=zh 固定输出简体中文。
+    format!(
+        "<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|>{text}<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>zh<|plamo:msg|>"
+    )
 }
 
 fn is_local_ai_http_url(url: &str) -> bool {
@@ -847,7 +889,8 @@ fn is_local_ai_http_url(url: &str) -> bool {
     matches!(host.to_ascii_lowercase().as_str(), "localhost" | "127.0.0.1")
 }
 
-/// OpenAI Chat Completions 兼容接口。同步 ureq 请求放进阻塞线程，不占用 Tauri async executor。
+/// PLaMo 使用原生 PFML3 Completions；其他模型使用 OpenAI Chat Completions 兼容接口。
+/// 所有翻译固定为英文 → 简体中文，旧设置中的日语目标语言不会再传入请求。
 #[tauri::command]
 async fn ai_translate(request: AiTranslateRequest) -> Result<String, String> {
     let base_url = request.base_url.trim().trim_end_matches('/').to_string();
@@ -857,8 +900,8 @@ async fn ai_translate(request: AiTranslateRequest) -> Result<String, String> {
     if request.text.chars().count() > 12000 {
         return Err("选中文字超过 12,000 字符，请分段翻译".into());
     }
-    if request.model.trim().is_empty() || request.target_language.trim().is_empty() {
-        return Err("请填写模型名称和目标语言".into());
+    if request.model.trim().is_empty() {
+        return Err("请填写模型名称".into());
     }
     if !base_url.starts_with("https://") && !is_local_ai_http_url(&base_url) {
         return Err("远程模型服务必须使用 HTTPS；HTTP 仅允许 localhost 本地模型".into());
@@ -867,29 +910,46 @@ async fn ai_translate(request: AiTranslateRequest) -> Result<String, String> {
         return Err("API Base URL 不应包含查询参数或片段".into());
     }
 
-    let endpoint = if base_url.ends_with("/chat/completions") {
-        base_url
-    } else {
-        format!("{base_url}/chat/completions")
-    };
+    let api_mode = resolve_ai_api_mode(&request.api_mode, &request.model)?;
+    let endpoint = ai_translation_endpoint(&base_url, api_mode);
 
     tauri::async_runtime::spawn_blocking(move || {
         let agent = ureq::AgentBuilder::new()
-            .timeout(Duration::from_secs(120))
+            .timeout(Duration::from_secs(180))
             .redirects(0)
             .build();
 
-        let system_prompt = format!(
-            "你是一位专业的学术翻译专家。请将用户提供的文本翻译成{}。            准确保留原文含义，不随意删减、总结或扩写。            保持专业术语、逻辑关系、段落结构和原文语气。            保留必要的 Markdown 格式、链接和代码。            只返回译文，不要添加解释、标题或开场白。",
-            request.target_language.trim()
-        );
-        let payload = json!({
-            "model": request.model.trim(),
-            "messages": [
-                { "role": "system", "content": system_prompt },
-                { "role": "user", "content": request.text }
-            ]
-        });
+        let text_chars = request.text.chars().count();
+        // 给短句保留至少 512 tokens；长文本按输入长度适当增加上限。
+        let max_tokens = ((text_chars / 4) + 512).clamp(512, 4096) as u32;
+
+        let payload = if api_mode == "plamo_pfml3" {
+            json!({
+                "model": request.model.trim(),
+                "prompt": make_plamo_pfml3_prompt(&request.text),
+                "temperature": 0,
+                "max_tokens": max_tokens,
+                "stop": ["<|plamo:tag|>", "<|plamo:bos|>"]
+            })
+        } else {
+            let system_prompt = concat!(
+                "你是专业的英译中翻译引擎。请将用户提供的英文文本完整翻译为简体中文（Simplified Chinese，zh-CN）。",
+                "必须使用简体中文，不得输出日文、繁体中文或其他语言的译文。",
+                "准确保留原文含义，不随意删减、总结或扩写。",
+                "保持专业术语、逻辑关系、段落结构和原文语气。",
+                "保留必要的 Markdown 格式、链接和代码。",
+                "只返回简体中文译文，不要添加解释、标题或开场白。"
+            );
+            json!({
+                "model": request.model.trim(),
+                "messages": [
+                    { "role": "system", "content": system_prompt },
+                    { "role": "user", "content": request.text }
+                ],
+                "temperature": 0,
+                "max_tokens": max_tokens
+            })
+        };
 
         let mut call = agent
             .post(&endpoint)
@@ -903,29 +963,80 @@ async fn ai_translate(request: AiTranslateRequest) -> Result<String, String> {
             Err(ureq::Error::Status(code, response)) => {
                 let mut body = String::new();
                 let _ = response.into_reader().take(16 * 1024).read_to_string(&mut body);
-                return Err(format!("模型接口返回 HTTP {code}: {body}"));
+                return Err(format!("模型接口返回 HTTP {code}（{api_mode}）：{body}"));
             }
             Err(ureq::Error::Transport(error)) => {
-                return Err(format!("模型连接失败：{error}"));
+                return Err(format!("模型连接失败（{api_mode}）：{error}"));
             }
         };
 
         let mut body = String::new();
         response.into_reader().take(1024 * 1024).read_to_string(&mut body).map_err(err)?;
         let result: Value = serde_json::from_str(&body).map_err(err)?;
-        let translated = result
-            .pointer("/choices/0/message/content")
-            .and_then(Value::as_str)
-            .unwrap_or("")
+        let raw_translation = if api_mode == "plamo_pfml3" {
+            result
+                .pointer("/choices/0/text")
+                .and_then(Value::as_str)
+                .or_else(|| result.pointer("/choices/0/message/content").and_then(Value::as_str))
+                .unwrap_or("")
+        } else {
+            result
+                .pointer("/choices/0/message/content")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+        };
+        let translated = raw_translation
+            .replace("<|plamo:tag|>", "")
+            .replace("<|plamo:bos|>", "")
             .trim()
             .to_string();
         if translated.is_empty() {
-            return Err("模型没有返回有效译文，请确认服务兼容 OpenAI Chat Completions API".into());
+            let preview = body.chars().take(1200).collect::<String>();
+            return Err(format!(
+                "模型没有返回有效译文。接口模式：{api_mode}；请求地址：{endpoint}；响应：{preview}"
+            ));
         }
         Ok(translated)
     })
     .await
     .map_err(err)?
+}
+
+#[cfg(test)]
+mod ai_translation_tests {
+    use super::*;
+
+    #[test]
+    fn auto_mode_uses_pfml3_for_plamo() {
+        assert_eq!(resolve_ai_api_mode("auto", "PLaMo-3-Translate-Q8.gguf").unwrap(), "plamo_pfml3");
+        assert_eq!(resolve_ai_api_mode("auto", "Qwen3-8B.gguf").unwrap(), "openai_chat");
+    }
+
+    #[test]
+    fn explicit_api_modes_override_auto_detection() {
+        assert_eq!(resolve_ai_api_mode("plamo_pfml3", "Qwen3.gguf").unwrap(), "plamo_pfml3");
+        assert_eq!(resolve_ai_api_mode("openai_chat", "PLaMo.gguf").unwrap(), "openai_chat");
+    }
+
+    #[test]
+    fn plamo_prompt_targets_simplified_chinese() {
+        let prompt = make_plamo_pfml3_prompt("Hello world");
+        assert!(prompt.contains("<|plamo:val|>zh<|plamo:msg|>"));
+        assert!(prompt.contains("<|plamo:msg|>Hello world"));
+        assert!(!prompt.contains("ja"));
+    }
+
+    #[test]
+    fn endpoint_matches_selected_protocol() {
+        assert_eq!(
+            ai_translation_endpoint("http://127.0.0.1:8090/v1", "plamo_pfml3"),
+            "http://127.0.0.1:8090/v1/completions"
+        );
+        assert_eq!(
+            ai_translation_endpoint("http://127.0.0.1:8090/v1", "openai_chat"),
+            "http://127.0.0.1:8090/v1/chat/completions"
+        );
+    }
 }
 
 // ── 本地图片协议 iml-asset:// ────────────────────────────────────────────────
