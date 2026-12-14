@@ -13,7 +13,7 @@ interface TranslationDialogProps {
 interface AiConfig {
   baseUrl: string;
   model: string;
-  targetLanguage: string;
+  apiMode: 'auto' | 'plamo_pfml3' | 'openai_chat';
 }
 
 const DEFAULT_BASE_URL = 'http://127.0.0.1:8090/v1';
@@ -21,7 +21,7 @@ const DEFAULT_TARGET_LANGUAGE = '简体中文';
 
 /** 选区旁的轻量翻译浮窗。连接参数统一放在「设置 → AI 翻译配置」，打开浮窗即自动翻译。 */
 export const TranslationDialog: React.FC<TranslationDialogProps> = ({ sourceText, position, onApply, onClose }) => {
-  const [config, setConfig] = useState<AiConfig>({ baseUrl: DEFAULT_BASE_URL, model: '', targetLanguage: DEFAULT_TARGET_LANGUAGE });
+  const [config, setConfig] = useState<AiConfig>({ baseUrl: DEFAULT_BASE_URL, model: '', apiMode: 'auto' });
   const [translated, setTranslated] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -41,7 +41,7 @@ export const TranslationDialog: React.FC<TranslationDialogProps> = ({ sourceText
         apiKey: getSessionApiKey().trim(),
         model: currentConfig.model.trim(),
         text: sourceText,
-        targetLanguage: currentConfig.targetLanguage.trim() || DEFAULT_TARGET_LANGUAGE,
+        apiMode: currentConfig.apiMode,
       });
       setTranslated(result);
     } catch (e) {
@@ -61,7 +61,7 @@ export const TranslationDialog: React.FC<TranslationDialogProps> = ({ sourceText
         const nextConfig: AiConfig = {
           baseUrl: typeof settings.aiBaseUrl === 'string' && settings.aiBaseUrl.trim() ? settings.aiBaseUrl.trim() : DEFAULT_BASE_URL,
           model: typeof settings.aiModel === 'string' ? settings.aiModel.trim() : '',
-          targetLanguage: typeof settings.aiTargetLanguage === 'string' && settings.aiTargetLanguage.trim() ? settings.aiTargetLanguage.trim() : DEFAULT_TARGET_LANGUAGE,
+          apiMode: settings.aiApiMode === 'plamo_pfml3' || settings.aiApiMode === 'openai_chat' ? settings.aiApiMode : 'auto',
         };
         setConfig(nextConfig);
         if (!nextConfig.model) {
@@ -74,7 +74,7 @@ export const TranslationDialog: React.FC<TranslationDialogProps> = ({ sourceText
           apiKey: getSessionApiKey().trim(),
           model: nextConfig.model,
           text: sourceText,
-          targetLanguage: nextConfig.targetLanguage,
+          apiMode: nextConfig.apiMode,
         });
         if (active) setTranslated(result);
       } catch (e) {
