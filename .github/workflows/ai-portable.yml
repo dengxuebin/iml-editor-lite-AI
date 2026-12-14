@@ -40,6 +40,9 @@ jobs:
       - name: Check
         run: npm run check
 
+      - name: Rust unit tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml --target x86_64-pc-windows-msvc
+
       - name: Build Windows x64
         run: npx tauri build --target x86_64-pc-windows-msvc --bundles nsis
 
