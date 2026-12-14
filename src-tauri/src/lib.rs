@@ -883,6 +883,29 @@ fn make_plamo_pfml3_prompt(text: &str) -> String {
     )
 }
 
+/// Read translation text from either OpenAI-compatible responses or llama.cpp's native
+/// completion response. Native llama.cpp returns the generated text at the top-level
+/// `content` field (alongside `stop`, `model`, `tokens_predicted`, etc.).
+fn extract_ai_translation<'a>(result: &'a Value, api_mode: &str) -> Option<&'a str> {
+    let paths: &[&str] = if api_mode == "plamo_pfml3" {
+        &[
+            "/choices/0/text",
+            "/choices/0/message/content",
+            "/content",
+        ]
+    } else {
+        &[
+            "/choices/0/message/content",
+            "/choices/0/text",
+            "/content",
+        ]
+    };
+    paths
+        .iter()
+        .find_map(|path| result.pointer(path).and_then(Value::as_str))
+        .filter(|text| !text.trim().is_empty())
+}
+
 fn is_local_ai_http_url(url: &str) -> bool {
     let Some(authority) = url.strip_prefix("http://") else { return false };
     let host = authority.split('/').next().unwrap_or("").split(':').next().unwrap_or("");
@@ -973,19 +996,8 @@ async fn ai_translate(request: AiTranslateRequest) -> Result<String, String> {
         let mut body = String::new();
         response.into_reader().take(1024 * 1024).read_to_string(&mut body).map_err(err)?;
         let result: Value = serde_json::from_str(&body).map_err(err)?;
-        let raw_translation = if api_mode == "plamo_pfml3" {
-            result
-                .pointer("/choices/0/text")
-                .and_then(Value::as_str)
-                .or_else(|| result.pointer("/choices/0/message/content").and_then(Value::as_str))
-                .unwrap_or("")
-        } else {
-            result
-                .pointer("/choices/0/message/content")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-        };
-        let translated = raw_translation
+        let translated = extract_ai_translation(&result, api_mode)
+            .unwrap_or("")
             .replace("<|plamo:tag|>", "")
             .replace("<|plamo:bos|>", "")
             .trim()
@@ -1024,6 +1036,53 @@ mod ai_translation_tests {
         assert!(prompt.contains("<|plamo:val|>zh<|plamo:msg|>"));
         assert!(prompt.contains("<|plamo:msg|>Hello world"));
         assert!(!prompt.contains("ja"));
+    }
+
+    #[test]
+    fn extracts_native_llama_cpp_content_response_for_plamo() {
+        let response = json!({
+            "index": 0,
+            "content": "从左到右依次读取，圆圈会变得越来越浅。",
+            "tokens": [],
+            "stop": true,
+            "model": "plamo-3-translate-0.8b-Q4_K_M.gguf",
+            "tokens_predicted": 66
+        });
+        assert_eq!(
+            extract_ai_translation(&response, "plamo_pfml3"),
+            Some("从左到右依次读取，圆圈会变得越来越浅。")
+        );
+    }
+
+    #[test]
+    fn extracts_openai_compatible_plamo_completion_response() {
+        let response = json!({
+            "choices": [{ "text": "这是一条中文译文。" }]
+        });
+        assert_eq!(
+            extract_ai_translation(&response, "plamo_pfml3"),
+            Some("这是一条中文译文。")
+        );
+    }
+
+    #[test]
+    fn extracts_chat_completion_response() {
+        let response = json!({
+            "choices": [{ "message": { "content": "这是 Chat Completions 的译文。" } }]
+        });
+        assert_eq!(
+            extract_ai_translation(&response, "openai_chat"),
+            Some("这是 Chat Completions 的译文。")
+        );
+    }
+
+    #[test]
+    fn ignores_empty_translation_fields() {
+        let response = json!({
+            "choices": [{ "text": "  " }],
+            "content": ""
+        });
+        assert_eq!(extract_ai_translation(&response, "plamo_pfml3"), None);
     }
 
     #[test]
