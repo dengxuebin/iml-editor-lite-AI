@@ -17,7 +17,6 @@ interface AiConfig {
 }
 
 const DEFAULT_BASE_URL = 'http://127.0.0.1:8090/v1';
-const DEFAULT_TARGET_LANGUAGE = '简体中文';
 
 /** 选区旁的轻量翻译浮窗。连接参数统一放在「设置 → AI 翻译配置」，打开浮窗即自动翻译。 */
 export const TranslationDialog: React.FC<TranslationDialogProps> = ({ sourceText, position, onApply, onClose }) => {
