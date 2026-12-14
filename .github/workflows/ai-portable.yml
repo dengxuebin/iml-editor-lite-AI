@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - ai-translation-portable
+      - fix/plamo-pfml3-zh-translation
 
 permissions:
   contents: read
@@ -15,8 +16,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-        with:
-          ref: ai-translation-portable
 
       - name: Setup Node
         uses: actions/setup-node@v4

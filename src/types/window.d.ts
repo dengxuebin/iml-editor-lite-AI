@@ -77,7 +77,7 @@ declare global {
           apiKey: string;
           model: string;
           text: string;
-          targetLanguage: string;
+          apiMode: 'auto' | 'plamo_pfml3' | 'openai_chat';
         }) => Promise<string>;
       };
       appVersion: string;

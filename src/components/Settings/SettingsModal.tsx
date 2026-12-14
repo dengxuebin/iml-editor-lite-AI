@@ -43,7 +43,7 @@ export const SettingsModal: React.FC<Props> = ({ onClose }) => {
     showImageCaption: false,
     aiBaseUrl: 'http://127.0.0.1:8090/v1',
     aiModel: '',
-    aiTargetLanguage: '简体中文',
+    aiApiMode: 'auto',
   });
   const [apiKey, setApiKey] = useState(getSessionApiKey());
 
@@ -65,7 +65,7 @@ export const SettingsModal: React.FC<Props> = ({ onClose }) => {
         showImageCaption: !!settings.showImageCaption,
         aiBaseUrl: typeof settings.aiBaseUrl === 'string' && settings.aiBaseUrl ? settings.aiBaseUrl : 'http://127.0.0.1:8090/v1',
         aiModel: typeof settings.aiModel === 'string' ? settings.aiModel : '',
-        aiTargetLanguage: typeof settings.aiTargetLanguage === 'string' && settings.aiTargetLanguage ? settings.aiTargetLanguage : '简体中文',
+        aiApiMode: settings.aiApiMode === 'plamo_pfml3' || settings.aiApiMode === 'openai_chat' ? settings.aiApiMode : 'auto',
       });
       setApiKey(getSessionApiKey());
       applyAppearance(settings.appearanceMode || 'light');
@@ -120,7 +120,8 @@ export const SettingsModal: React.FC<Props> = ({ onClose }) => {
   const handleSave = async () => {
     // API Key 只保存在当前运行会话的内存中，不写入设置文件。
     setSessionApiKey(apiKey.trim());
-    await window.api.app.saveSettings({ ...local });
+    // English → 简体中文是此轻量版的固定翻译方向；覆盖旧版本可能遗留的“日本語”配置。
+    await window.api.app.saveSettings({ ...local, aiTargetLanguage: '简体中文' });
     if (!isStandalone) await loadSettings();
     close();
   };
@@ -249,20 +250,18 @@ export const SettingsModal: React.FC<Props> = ({ onClose }) => {
                     <input value={local.aiModel} onChange={(e) => setLocal((s) => ({ ...s, aiModel: e.target.value }))} placeholder="填写 llama.cpp /v1/models 返回的模型 ID" className="field-input field-input--xs" spellCheck={false} />
                   </div>
                   <div>
-                    <label className="text-sm text-secondary fw-500">目标语言</label>
-                    <select value={local.aiTargetLanguage} onChange={(e) => setLocal((s) => ({ ...s, aiTargetLanguage: e.target.value }))} className="field-input field-input--xs">
-                      <option value="简体中文">简体中文</option>
-                      <option value="繁體中文">繁體中文</option>
-                      <option value="English">English</option>
-                      <option value="日本語">日本語</option>
-                      <option value="한국어">한국어</option>
+                    <label className="text-sm text-secondary fw-500">模型接口协议</label>
+                    <select value={local.aiApiMode} onChange={(e) => setLocal((s) => ({ ...s, aiApiMode: e.target.value }))} className="field-input field-input--xs">
+                      <option value="auto">自动判断（模型名含 PLaMo 时使用 PFML3）</option>
+                      <option value="plamo_pfml3">PLaMo 3 Translate（原生 PFML3 /v1/completions）</option>
+                      <option value="openai_chat">通用 OpenAI 兼容（/v1/chat/completions）</option>
                     </select>
                   </div>
                   <div>
                     <label className="text-sm text-secondary fw-500"><KeyRound size={13} /> API Key <span className="text-muted fw-400">（可留空）</span></label>
                     <input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="本地 llama.cpp 通常留空" className="field-input field-input--xs" autoComplete="off" />
                   </div>
-                  <p className="text-xs text-muted">llama.cpp 示例：http://127.0.0.1:8090/v1。API Key 不会写入设置文件，仅在本次应用运行期间保留；保存后，选中文字即可自动翻译。</p>
+                  <p className="text-xs text-muted">固定翻译方向：英文 → 简体中文。PLaMo 3 Translate 请选择 PFML3；Qwen、Llama、Mistral 等其他模型请选择通用 OpenAI 兼容协议（服务端需提供对应 API）。API Key 不会写入设置文件，仅在本次应用运行期间保留；保存后，选中文字即可自动翻译。</p>
                 </div>
               </div>
             </section>
