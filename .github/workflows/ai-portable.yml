@@ -5,6 +5,7 @@ on:
     branches:
       - ai-translation-portable
       - fix/plamo-pfml3-zh-translation
+      - fix/plamo-llama-content-response
 
 permissions:
   contents: read
