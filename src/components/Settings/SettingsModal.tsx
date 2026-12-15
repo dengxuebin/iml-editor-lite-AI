@@ -317,9 +317,10 @@ export const SettingsModal: React.FC<Props> = ({ onClose }) => {
                           <input value={local.aiServerExecutable} onChange={(e) => setLocal((current) => ({ ...current, aiServerExecutable: e.target.value }))} placeholder="选择 llama-server.exe 或兼容 HTTP Server 的启动程序" className="field-input field-input--xs" spellCheck={false} />
                           <button type="button" className="btn btn-secondary btn-sm" onClick={() => void chooseAiServerExecutable()}>选择…</button>
                         </div>
+                        <p className="text-xs text-muted">需要支持 HTTP Server 模式的可执行文件。标准 llama.cpp 通常提供 llama-server.exe；若使用自定义 llama.exe，请确认它接受下方参数并提供对应 API。</p>
                       </div>
                       <div>
-                        <label className="text-sm text-secondary fw-500">本机监听地址</label>
+                        <label className="text-sm text-secondary fw-500">本机监听地址（仅限 127.0.0.1 / localhost）</label>
                         <input value={local.aiServerHost} onChange={(e) => setLocal((current) => ({ ...current, aiServerHost: e.target.value }))} placeholder="127.0.0.1" className="field-input field-input--xs" spellCheck={false} />
                       </div>
                       <div className="settings-divider" />
@@ -360,7 +361,7 @@ export const SettingsModal: React.FC<Props> = ({ onClose }) => {
                       <p className="text-xs text-muted">参数模板支持 {'{model}'}、{'{host}'}、{'{port}'}、{'{model_name}'}。模型路径会作为一个独立参数传入，含空格也不会拆开。两个任务使用不同端口，应用会自动将对应 API 地址传给翻译或摘要请求。</p>
                     </div>
                   )}
-                  <p className="text-xs text-muted">翻译方向：英文 → 简体中文。PLaMo 3 Translate 使用 PFML3 专用翻译协议；PLaMo Prime、Qwen、Llama、Mistral 等通用指令模型使用 OpenAI 兼容协议。选中文字后可用浮动工具栏进行翻译或摘要；摘要需要通用指令模型，PLaMo 3 Translate 不支持。API Key 不会写入设置文件，仅在本次应用运行期间保留。</p>
+                  <p className="text-xs text-muted">自动启动时，翻译使用 PLaMo 模型文件和 PFML3 协议；摘要使用摘要模型文件和 Chat Completions。关闭自动启动后，两项操作共用上方手动 / 远程 API 设置。注意：标准 llama.cpp 通常使用 llama-server.exe；请选择支持 HTTP Server 模式的程序。API Key 不会写入设置文件，仅在本次应用运行期间保留。</p>
                 </div>
               </div>
             </section>
