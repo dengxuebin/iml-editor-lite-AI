@@ -1072,13 +1072,32 @@ fn ensure_ai_server(app: &AppHandle, request: &AiTranslateRequest) -> Result<(),
     }
 
     let state = app.state::<AppState>();
-    let process_key = base_url.to_string();
+    let process_key = format!("{base_url}|{model_path}");
+    let port_prefix = format!("{base_url}|");
 
     // 启动锁只保护检查/创建过程；等待模型就绪时释放，退出事件随时可以结束子进程。
     {
         let _starting = state.ai_server_start_lock.lock().map_err(err)?;
         if state.ai_server_shutting_down.load(Ordering::Acquire) {
             return Err("应用正在退出，已取消模型启动。".into());
+        }
+
+        // 同一 API 地址若之前由本程序启动了其他模型，先结束旧模型，再启动当前配置。
+        let obsolete_keys = {
+            let children = state.ai_server_children.lock().map_err(err)?;
+            children.keys()
+                .filter(|key| key.starts_with(&port_prefix) && **key != process_key)
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        if !obsolete_keys.is_empty() {
+            let mut children = state.ai_server_children.lock().map_err(err)?;
+            for old_key in obsolete_keys {
+                if let Some(mut child) = children.remove(&old_key) {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                }
+            }
         }
 
         // 用户可能已手动启动同一端口的服务；就绪则直接使用，不创建重复进程。
