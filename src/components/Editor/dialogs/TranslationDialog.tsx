@@ -37,8 +37,14 @@ function makeAiRequest(config: AiConfig, mode: 'translate' | 'summarize', text: 
   const model = config.autoStart
     ? fileName.replace(/\.[^.]+$/, '')
     : config.model.trim();
+  const apiMode = isSummary ? 'openai_chat' as const : config.apiMode;
+  const useNativePfml3 = !isSummary && (
+    apiMode === 'plamo_pfml3' ||
+    (apiMode === 'auto' && model.toLowerCase().includes('plamo') && model.toLowerCase().includes('translate'))
+  );
+  // PFML3 原生 completions 在服务根路径；Chat Completions 使用 /v1。
   const baseUrl = config.autoStart
-    ? 'http://127.0.0.1:' + port + '/v1'
+    ? 'http://127.0.0.1:' + port + (useNativePfml3 ? '' : '/v1')
     : config.baseUrl.trim();
 
   return {
@@ -46,8 +52,7 @@ function makeAiRequest(config: AiConfig, mode: 'translate' | 'summarize', text: 
     apiKey,
     model,
     text,
-    // 摘要始终走 Chat Completions；PLaMo Translate 的翻译走 PFML3。
-    apiMode: isSummary ? 'openai_chat' as const : config.apiMode,
+    apiMode,
     autoStart: config.autoStart,
     serverExecutable: config.serverExecutable,
     serverArgs,
