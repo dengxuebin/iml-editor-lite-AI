@@ -44,9 +44,15 @@ export const SettingsModal: React.FC<Props> = ({ onClose }) => {
     aiBaseUrl: 'http://127.0.0.1:8090/v1',
     aiModel: '',
     aiApiMode: 'auto',
-    aiAutoStart: false,
-    aiServerExecutable: '',
-    aiServerArgs: '',
+    aiAutoStart: true,
+    aiServerExecutable: "D:\\software\\llama-vulkan-x64\\llama.exe",
+    aiServerHost: '127.0.0.1',
+    aiTranslationModelPath: "D:\\software\\crispasr-vulkan\\models\\plamo-3-translate-0.8b-Q4_K_M.gguf",
+    aiTranslationPort: 8090,
+    aiTranslationArgs: "-m \"{model}\" --host {host} --port {port} -ngl 99 -c 8192 --alias {model_name}",
+    aiSummaryModelPath: "C:\\Users\\dxb\\AppData\\Local\\hy-mt-browser-host\\models\\mt3-llama-1.0.2.gguf",
+    aiSummaryPort: 8091,
+    aiSummaryArgs: "-m \"{model}\" --host {host} --port {port} -ngl 99 -c 8192 --alias {model_name}",
   });
   const [apiKey, setApiKey] = useState(getSessionApiKey());
 
@@ -69,9 +75,15 @@ export const SettingsModal: React.FC<Props> = ({ onClose }) => {
         aiBaseUrl: typeof settings.aiBaseUrl === 'string' && settings.aiBaseUrl ? settings.aiBaseUrl : 'http://127.0.0.1:8090/v1',
         aiModel: typeof settings.aiModel === 'string' ? settings.aiModel : '',
         aiApiMode: settings.aiApiMode === 'plamo_pfml3' || settings.aiApiMode === 'openai_chat' ? settings.aiApiMode : 'auto',
-        aiAutoStart: settings.aiAutoStart === true,
-        aiServerExecutable: typeof settings.aiServerExecutable === 'string' ? settings.aiServerExecutable : '',
-        aiServerArgs: typeof settings.aiServerArgs === 'string' ? settings.aiServerArgs : '',
+        aiAutoStart: typeof settings.aiAutoStart === 'boolean' ? settings.aiAutoStart : true,
+        aiServerExecutable: typeof settings.aiServerExecutable === 'string' ? settings.aiServerExecutable : "D:\\software\\llama-vulkan-x64\\llama.exe",
+        aiServerHost: typeof settings.aiServerHost === 'string' && settings.aiServerHost ? settings.aiServerHost : '127.0.0.1',
+        aiTranslationModelPath: typeof settings.aiTranslationModelPath === 'string' ? settings.aiTranslationModelPath : "D:\\software\\crispasr-vulkan\\models\\plamo-3-translate-0.8b-Q4_K_M.gguf",
+        aiTranslationPort: Number.isInteger(settings.aiTranslationPort) ? settings.aiTranslationPort : 8090,
+        aiTranslationArgs: typeof settings.aiTranslationArgs === 'string' ? settings.aiTranslationArgs : "-m \"{model}\" --host {host} --port {port} -ngl 99 -c 8192 --alias {model_name}",
+        aiSummaryModelPath: typeof settings.aiSummaryModelPath === 'string' ? settings.aiSummaryModelPath : "C:\\Users\\dxb\\AppData\\Local\\hy-mt-browser-host\\models\\mt3-llama-1.0.2.gguf",
+        aiSummaryPort: Number.isInteger(settings.aiSummaryPort) ? settings.aiSummaryPort : 8091,
+        aiSummaryArgs: typeof settings.aiSummaryArgs === 'string' ? settings.aiSummaryArgs : "-m \"{model}\" --host {host} --port {port} -ngl 99 -c 8192 --alias {model_name}",
       });
       setApiKey(getSessionApiKey());
       applyAppearance(settings.appearanceMode || 'light');
@@ -122,6 +134,14 @@ export const SettingsModal: React.FC<Props> = ({ onClose }) => {
       : undefined;
     const picked = await window.api.dialog.open({ properties: ['openFile'], filters });
     if (picked?.[0]) setLocal((current) => ({ ...current, aiServerExecutable: picked[0] }));
+  };
+
+  const chooseAiModelPath = async (field: 'aiTranslationModelPath' | 'aiSummaryModelPath') => {
+    const picked = await window.api.dialog.open({
+      properties: ['openFile'],
+      filters: [{ name: '本地模型文件', extensions: ['gguf', 'bin', 'safetensors', 'ggml'] }],
+    });
+    if (picked?.[0]) setLocal((current) => ({ ...current, [field]: picked[0] }));
   };
 
   const handleClearSession = () => {
@@ -256,11 +276,11 @@ export const SettingsModal: React.FC<Props> = ({ onClose }) => {
               <div className="settings-card">
                 <div className="col gap-10">
                   <div>
-                    <label className="text-sm text-secondary fw-500">API Base URL</label>
+                    <label className="text-sm text-secondary fw-500">手动 / 远程 API Base URL（关闭自动启动时使用）</label>
                     <input value={local.aiBaseUrl} onChange={(e) => setLocal((s) => ({ ...s, aiBaseUrl: e.target.value }))} placeholder="http://127.0.0.1:8090/v1" className="field-input field-input--xs" spellCheck={false} />
                   </div>
                   <div>
-                    <label className="text-sm text-secondary fw-500">模型名称（Model）</label>
+                    <label className="text-sm text-secondary fw-500">手动 / 远程模型名称（Model）</label>
                     <input value={local.aiModel} onChange={(e) => setLocal((s) => ({ ...s, aiModel: e.target.value }))} placeholder="填写 llama.cpp /v1/models 返回的模型 ID" className="field-input field-input--xs" spellCheck={false} />
                   </div>
                   <div>
@@ -290,19 +310,54 @@ export const SettingsModal: React.FC<Props> = ({ onClose }) => {
                     </label>
                   </div>
                   {local.aiAutoStart && (
-                    <div className="col gap-10">
+                    <div className="col gap-12">
                       <div>
-                        <label className="text-sm text-secondary fw-500">模型服务启动程序</label>
+                        <label className="text-sm text-secondary fw-500">模型服务启动程序（通用引擎）</label>
                         <div className="row gap-8">
-                          <input value={local.aiServerExecutable} onChange={(e) => setLocal((current) => ({ ...current, aiServerExecutable: e.target.value }))} placeholder="选择 llama-server.exe 或其他启动器" className="field-input field-input--xs" spellCheck={false} />
+                          <input value={local.aiServerExecutable} onChange={(e) => setLocal((current) => ({ ...current, aiServerExecutable: e.target.value }))} placeholder="选择 llama-server.exe 或兼容 HTTP Server 的启动程序" className="field-input field-input--xs" spellCheck={false} />
                           <button type="button" className="btn btn-secondary btn-sm" onClick={() => void chooseAiServerExecutable()}>选择…</button>
                         </div>
                       </div>
                       <div>
-                        <label className="text-sm text-secondary fw-500">启动参数</label>
-                        <textarea value={local.aiServerArgs} onChange={(e) => setLocal((current) => ({ ...current, aiServerArgs: e.target.value }))} placeholder={'--model "D:\\models\\your-model.gguf" --host 127.0.0.1 --port 8090 --n-gpu-layers 99 --ctx-size 8192'} className="field-input field-input--xs" rows={3} spellCheck={false} />
-                        <p className="text-xs text-muted">参数直接传给程序，不经过命令解释器。含空格的路径请用双引号；启动参数中的端口必须与 API Base URL 一致。编辑器退出时只会关闭自己启动的模型服务。</p>
+                        <label className="text-sm text-secondary fw-500">本机监听地址</label>
+                        <input value={local.aiServerHost} onChange={(e) => setLocal((current) => ({ ...current, aiServerHost: e.target.value }))} placeholder="127.0.0.1" className="field-input field-input--xs" spellCheck={false} />
                       </div>
+                      <div className="settings-divider" />
+                      <div className="col gap-8">
+                        <div className="settings-section-title">翻译任务：PLaMo</div>
+                        <label className="text-sm text-secondary fw-500">翻译模型文件路径</label>
+                        <div className="row gap-8">
+                          <input value={local.aiTranslationModelPath} onChange={(e) => setLocal((current) => ({ ...current, aiTranslationModelPath: e.target.value }))} placeholder="选择 PLaMo .gguf 模型文件" className="field-input field-input--xs" spellCheck={false} />
+                          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void chooseAiModelPath('aiTranslationModelPath')}>选择…</button>
+                        </div>
+                        <div>
+                          <label className="text-sm text-secondary fw-500">翻译服务端口</label>
+                          <input type="number" min={1} max={65535} value={local.aiTranslationPort} onChange={(e) => setLocal((current) => ({ ...current, aiTranslationPort: Number(e.target.value) || 8090 }))} className="field-input field-input--xs" />
+                        </div>
+                        <div>
+                          <label className="text-sm text-secondary fw-500">翻译启动参数模板</label>
+                          <textarea value={local.aiTranslationArgs} onChange={(e) => setLocal((current) => ({ ...current, aiTranslationArgs: e.target.value }))} className="field-input field-input--xs" rows={2} spellCheck={false} />
+                        </div>
+                      </div>
+                      <div className="settings-divider" />
+                      <div className="col gap-8">
+                        <div className="settings-section-title">摘要任务：MT3 / 通用模型</div>
+                        <label className="text-sm text-secondary fw-500">摘要模型文件路径</label>
+                        <div className="row gap-8">
+                          <input value={local.aiSummaryModelPath} onChange={(e) => setLocal((current) => ({ ...current, aiSummaryModelPath: e.target.value }))} placeholder="选择摘要使用的 GGUF 模型文件" className="field-input field-input--xs" spellCheck={false} />
+                          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void chooseAiModelPath('aiSummaryModelPath')}>选择…</button>
+                        </div>
+                        <div>
+                          <label className="text-sm text-secondary fw-500">摘要服务端口</label>
+                          <input type="number" min={1} max={65535} value={local.aiSummaryPort} onChange={(e) => setLocal((current) => ({ ...current, aiSummaryPort: Number(e.target.value) || 8091 }))} className="field-input field-input--xs" />
+                        </div>
+                        <div>
+                          <label className="text-sm text-secondary fw-500">摘要启动参数模板</label>
+                          <textarea value={local.aiSummaryArgs} onChange={(e) => setLocal((current) => ({ ...current, aiSummaryArgs: e.target.value }))} className="field-input field-input--xs" rows={2} spellCheck={false} />
+                        </div>
+                        <p className="text-xs text-muted">官方 Hy-MT3 是专用翻译模型，摘要能力未经官方保证。这里保留可编辑路径，建议摘要改用 Qwen、Llama 等通用指令模型。</p>
+                      </div>
+                      <p className="text-xs text-muted">参数模板支持 {'{model}'}、{'{host}'}、{'{port}'}、{'{model_name}'}。模型路径会作为一个独立参数传入，含空格也不会拆开。两个任务使用不同端口，应用会自动将对应 API 地址传给翻译或摘要请求。</p>
                     </div>
                   )}
                   <p className="text-xs text-muted">翻译方向：英文 → 简体中文。PLaMo 3 Translate 使用 PFML3 专用翻译协议；PLaMo Prime、Qwen、Llama、Mistral 等通用指令模型使用 OpenAI 兼容协议。选中文字后可用浮动工具栏进行翻译或摘要；摘要需要通用指令模型，PLaMo 3 Translate 不支持。API Key 不会写入设置文件，仅在本次应用运行期间保留。</p>
