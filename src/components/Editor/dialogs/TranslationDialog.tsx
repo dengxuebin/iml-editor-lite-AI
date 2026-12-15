@@ -18,19 +18,21 @@ interface AiConfig {
 }
 
 const DEFAULT_BASE_URL = 'http://127.0.0.1:8090/v1';
+const PFML3_SUMMARY_ERROR =
+  '当前配置的是 PLaMo 3 Translate 专用翻译模型，不支持摘要。请改用通用指令模型（例如 PLaMo 3.1 Prime、Qwen 或 Llama），并将接口协议设为「通用 OpenAI 兼容」。';
+
+function unsupportedSummaryModel(mode: 'translate' | 'summarize', current: AiConfig) {
+  return mode === 'summarize' &&
+    (current.apiMode === 'plamo_pfml3' ||
+      (current.apiMode === 'auto' &&
+        current.model.toLowerCase().includes('plamo') &&
+        current.model.toLowerCase().includes('translate')));
+}
 
 /** 选区旁的轻量 AI 浮窗：翻译或摘要均复用配置与结果操作。 */
 export const TranslationDialog: React.FC<TranslationDialogProps> = ({ sourceText, position, mode = 'translate', onApply, onClose }) => {
   const taskLabel = mode === 'summarize' ? '摘要' : '翻译';
   const outputLabel = mode === 'summarize' ? '摘要' : '译文';
-  const unsupportedSummaryModel = (current: AiConfig) =>
-    mode === 'summarize' &&
-    (current.apiMode === 'plamo_pfml3' ||
-      (current.apiMode === 'auto' &&
-        current.model.toLowerCase().includes('plamo') &&
-        current.model.toLowerCase().includes('translate')));
-  const pfml3SummaryError =
-    '当前配置的是 PLaMo 3 Translate 专用翻译模型，不支持摘要。请改用通用指令模型（例如 PLaMo 3.1 Prime、Qwen 或 Llama），并将接口协议设为「通用 OpenAI 兼容」。';
   const [config, setConfig] = useState<AiConfig>({ baseUrl: DEFAULT_BASE_URL, model: '', apiMode: 'auto' });
   const [translated, setTranslated] = useState('');
   const [loading, setLoading] = useState(true);
@@ -44,8 +46,8 @@ export const TranslationDialog: React.FC<TranslationDialogProps> = ({ sourceText
       setLoading(false);
       return;
     }
-    if (unsupportedSummaryModel(currentConfig)) {
-      setError(pfml3SummaryError);
+    if (unsupportedSummaryModel(mode, currentConfig)) {
+      setError(PFML3_SUMMARY_ERROR);
       setLoading(false);
       return;
     }
@@ -87,8 +89,8 @@ export const TranslationDialog: React.FC<TranslationDialogProps> = ({ sourceText
           setLoading(false);
           return;
         }
-        if (unsupportedSummaryModel(nextConfig)) {
-          setError(pfml3SummaryError);
+        if (unsupportedSummaryModel(mode, nextConfig)) {
+          setError(PFML3_SUMMARY_ERROR);
           setLoading(false);
           return;
         }
@@ -158,7 +160,7 @@ export const TranslationDialog: React.FC<TranslationDialogProps> = ({ sourceText
         {error && <div className="ai-translation-error" role="alert">{error}</div>}
       </div>
       <div className="ai-translation-popover__footer">
-        {error && (!config.model.trim() || unsupportedSummaryModel(config)) ? (
+        {error && (!config.model.trim() || unsupportedSummaryModel(mode, config)) ? (
           <button className="btn btn-primary btn-sm" onClick={openSettings}><Settings2 size={14} /> 配置 AI</button>
         ) : (
           <>
