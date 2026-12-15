@@ -1024,7 +1024,12 @@ fn ai_models_endpoint(base_url: &str) -> String {
         .strip_suffix("/chat/completions")
         .or_else(|| base_url.trim_end_matches('/').strip_suffix("/completions"))
         .unwrap_or_else(|| base_url.trim_end_matches('/'));
-    format!("{}/models", root.trim_end_matches('/'))
+    let root = root.trim_end_matches('/');
+    if root.ends_with("/v1") {
+        format!("{root}/models")
+    } else {
+        format!("{root}/v1/models")
+    }
 }
 
 fn ai_server_ready(base_url: &str, api_key: &str) -> bool {
@@ -1437,6 +1442,11 @@ mod ai_translation_tests {
     fn models_endpoint_uses_v1_models() {
         assert_eq!(ai_models_endpoint("http://127.0.0.1:8090/v1"), "http://127.0.0.1:8090/v1/models");
         assert_eq!(ai_models_endpoint("http://127.0.0.1:8090/v1/chat/completions"), "http://127.0.0.1:8090/v1/models");
+    }
+
+    #[test]
+    fn models_endpoint_adds_v1_when_native_pfml3_base_url_has_no_v1() {
+        assert_eq!(ai_models_endpoint("http://127.0.0.1:8090"), "http://127.0.0.1:8090/v1/models");
     }
 
     #[test]
