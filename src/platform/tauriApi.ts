@@ -295,6 +295,7 @@ export function createTauriApi(): WindowApi {
 
     ai: {
       translate: (request) => invoke<string>('ai_translate', { request }),
+      summarize: (request) => invoke<string>('ai_summarize', { request }),
     },
 
     image: {
