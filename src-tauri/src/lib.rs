@@ -978,7 +978,7 @@ fn ai_models_endpoint(base_url: &str) -> String {
 fn ai_server_ready(base_url: &str, api_key: &str) -> bool {
     let endpoint = ai_models_endpoint(base_url);
     let agent = ureq::AgentBuilder::new()
-        .timeout(Duration::from_secs(2))
+        .timeout(Duration::from_millis(500))
         .redirects(0)
         .build();
     let mut call = agent.get(&endpoint);
@@ -1044,8 +1044,9 @@ fn ensure_ai_server(app: &AppHandle, request: &AiTranslateRequest) -> Result<(),
         *child_slot = Some(child);
     }
 
-    // llama.cpp 加载大型 GGUF / Vulkan 权重可能需要较长时间，最长等待 120 秒。
-    for _ in 0..240 {
+    // llama.cpp 加载大型 GGUF / Vulkan 权重可能需要较长时间；总等待时间限制为 120 秒。
+    let deadline = std::time::Instant::now() + Duration::from_secs(120);
+    while std::time::Instant::now() < deadline {
         if ai_server_ready(base_url, &request.api_key) {
             return Ok(());
         }
@@ -1055,7 +1056,7 @@ fn ensure_ai_server(app: &AppHandle, request: &AiTranslateRequest) -> Result<(),
                 return Err(format!("模型服务启动后退出（{status}）。请检查模型路径和启动参数。"));
             }
         }
-        std::thread::sleep(Duration::from_millis(500));
+        std::thread::sleep(Duration::from_millis(250));
     }
 
     Err("模型服务已启动，但 120 秒内 /v1/models 接口仍未就绪。请检查端口是否与 API Base URL 一致、模型是否正常加载。".into())
