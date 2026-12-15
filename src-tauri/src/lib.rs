@@ -10,7 +10,7 @@ use std::{
     io::{Read, Seek, SeekFrom},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::{mpsc, Mutex},
+    sync::{atomic::{AtomicBool, Ordering}, mpsc, Mutex},
     time::{Duration, UNIX_EPOCH},
 };
 
@@ -43,6 +43,8 @@ struct AppState {
     ai_server_child: Mutex<Option<Child>>,
     /// 串行化多个几乎同时触发的 AI 请求；退出事件不拿这把锁，避免卡住应用关闭
     ai_server_start_lock: Mutex<()>,
+    /// 应用退出时置位，阻止等待锁的请求在退出后再启动模型
+    ai_server_shutting_down: AtomicBool,
 }
 
 fn err<E: std::fmt::Display>(e: E) -> String {
@@ -1001,56 +1003,64 @@ fn ensure_ai_server(app: &AppHandle, request: &AiTranslateRequest) -> Result<(),
     }
 
     let state = app.state::<AppState>();
-    // 同一时间只允许一个请求负责启动，后续请求等待后复用同一个服务。
-    let _starting = state.ai_server_start_lock.lock().map_err(err)?;
+    // 启动锁只保护检查/创建过程；等待模型就绪时释放，退出事件随时可以结束子进程。
+    {
+        let _starting = state.ai_server_start_lock.lock().map_err(err)?;
+        if state.ai_server_shutting_down.load(Ordering::Acquire) {
+            return Err("应用正在退出，已取消模型启动。".into());
+        }
 
-    // 不论服务是用户手动启动还是此前由本程序启动，只要 API 已就绪就不再启动第二份。
-    if ai_server_ready(base_url, &request.api_key) {
-        return Ok(());
-    }
+        // 不论服务是用户手动启动还是此前由本程序启动，只要 API 已就绪就不再启动第二份。
+        if ai_server_ready(base_url, &request.api_key) {
+            return Ok(());
+        }
 
-    let needs_spawn = {
-        let mut child_slot = state.ai_server_child.lock().map_err(err)?;
-        if let Some(child) = child_slot.as_mut() {
-            if let Some(status) = child.try_wait().map_err(err)? {
-                *child_slot = None;
-                eprintln!("[ai-server] managed model server exited: {status}");
+        let needs_spawn = {
+            let mut child_slot = state.ai_server_child.lock().map_err(err)?;
+            if let Some(child) = child_slot.as_mut() {
+                if let Some(status) = child.try_wait().map_err(err)? {
+                    *child_slot = None;
+                    eprintln!("[ai-server] managed model server exited: {status}");
+                }
             }
-        }
-        child_slot.is_none()
-    };
+            child_slot.is_none()
+        };
 
-    if needs_spawn {
-        let executable = request.server_executable.trim();
-        if executable.is_empty() {
-            return Err("本地模型服务尚未启动。请在「设置 → AI 翻译配置」中启用自动启动并选择服务程序。".into());
+        if needs_spawn {
+            let executable = request.server_executable.trim();
+            if executable.is_empty() {
+                return Err("本地模型服务尚未启动。请在「设置 → AI 翻译配置」中启用自动启动并选择服务程序。".into());
+            }
+            let executable_path = Path::new(executable);
+            if !executable_path.is_file() {
+                return Err(format!("找不到模型服务程序：{executable}"));
+            }
+            let args = split_server_args(&request.server_args)?;
+            let mut command = Command::new(executable_path);
+            command
+                .args(args)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                command.creation_flags(0x08000000); // CREATE_NO_WINDOW
+            }
+            let child = command
+                .spawn()
+                .map_err(|e| format!("启动模型服务失败：{e}"))?;
+            eprintln!("[ai-server] started local model server (pid {})", child.id());
+            *state.ai_server_child.lock().map_err(err)? = Some(child);
         }
-        let executable_path = Path::new(executable);
-        if !executable_path.is_file() {
-            return Err(format!("找不到模型服务程序：{executable}"));
-        }
-        let args = split_server_args(&request.server_args)?;
-        let mut command = Command::new(executable_path);
-        command
-            .args(args)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            command.creation_flags(0x08000000); // CREATE_NO_WINDOW
-        }
-        let child = command
-            .spawn()
-            .map_err(|e| format!("启动模型服务失败：{e}"))?;
-        eprintln!("[ai-server] started local model server (pid {})", child.id());
-        *state.ai_server_child.lock().map_err(err)? = Some(child);
     }
 
-    // 最长等待 120 秒；每次探测只短暂持有子进程锁，退出事件可随时结束子进程。
+    // llama.cpp 加载大型 GGUF / Vulkan 权重可能需要较长时间；最长等待 120 秒。
     let deadline = std::time::Instant::now() + Duration::from_secs(120);
     while std::time::Instant::now() < deadline {
+        if state.ai_server_shutting_down.load(Ordering::Acquire) {
+            return Err("应用正在退出，已取消模型等待。".into());
+        }
         if ai_server_ready(base_url, &request.api_key) {
             return Ok(());
         }
@@ -1694,10 +1704,13 @@ pub fn run() {
     app.run(|_app, _event| {
         if let tauri::RunEvent::Exit = &_event {
             if let Some(state) = _app.try_state::<AppState>() {
-                if let Ok(mut slot) = state.ai_server_child.lock() {
-                    if let Some(mut child) = slot.take() {
-                        let _ = child.kill();
-                        let _ = child.wait();
+                state.ai_server_shutting_down.store(true, Ordering::Release);
+                if let Ok(_starting) = state.ai_server_start_lock.lock() {
+                    if let Ok(mut slot) = state.ai_server_child.lock() {
+                        if let Some(mut child) = slot.take() {
+                            let _ = child.kill();
+                            let _ = child.wait();
+                        }
                     }
                 }
             }
