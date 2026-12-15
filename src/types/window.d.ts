@@ -79,6 +79,13 @@ declare global {
           text: string;
           apiMode: 'auto' | 'plamo_pfml3' | 'openai_chat';
         }) => Promise<string>;
+        summarize: (request: {
+          baseUrl: string;
+          apiKey: string;
+          model: string;
+          text: string;
+          apiMode: 'auto' | 'plamo_pfml3' | 'openai_chat';
+        }) => Promise<string>;
       };
       appVersion: string;
       /** 本地图片地址的前缀（各平台写法不同）；测试里没有，退回 iml-asset://local/ */
