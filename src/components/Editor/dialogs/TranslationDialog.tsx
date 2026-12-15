@@ -15,6 +15,9 @@ interface AiConfig {
   baseUrl: string;
   model: string;
   apiMode: 'auto' | 'plamo_pfml3' | 'openai_chat';
+  autoStart: boolean;
+  serverExecutable: string;
+  serverArgs: string;
 }
 
 const DEFAULT_BASE_URL = 'http://127.0.0.1:8090/v1';
@@ -33,7 +36,10 @@ function unsupportedSummaryModel(mode: 'translate' | 'summarize', current: AiCon
 export const TranslationDialog: React.FC<TranslationDialogProps> = ({ sourceText, position, mode = 'translate', onApply, onClose }) => {
   const taskLabel = mode === 'summarize' ? '摘要' : '翻译';
   const outputLabel = mode === 'summarize' ? '摘要' : '译文';
-  const [config, setConfig] = useState<AiConfig>({ baseUrl: DEFAULT_BASE_URL, model: '', apiMode: 'auto' });
+  const [config, setConfig] = useState<AiConfig>({
+    baseUrl: DEFAULT_BASE_URL, model: '', apiMode: 'auto',
+    autoStart: false, serverExecutable: '', serverArgs: '',
+  });
   const [translated, setTranslated] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -59,6 +65,9 @@ export const TranslationDialog: React.FC<TranslationDialogProps> = ({ sourceText
         model: currentConfig.model.trim(),
         text: sourceText,
         apiMode: currentConfig.apiMode,
+        autoStart: currentConfig.autoStart,
+        serverExecutable: currentConfig.serverExecutable,
+        serverArgs: currentConfig.serverArgs,
       };
       const result = mode === 'summarize'
         ? await window.api.ai.summarize(request)
@@ -82,6 +91,9 @@ export const TranslationDialog: React.FC<TranslationDialogProps> = ({ sourceText
           baseUrl: typeof settings.aiBaseUrl === 'string' && settings.aiBaseUrl.trim() ? settings.aiBaseUrl.trim() : DEFAULT_BASE_URL,
           model: typeof settings.aiModel === 'string' ? settings.aiModel.trim() : '',
           apiMode: settings.aiApiMode === 'plamo_pfml3' || settings.aiApiMode === 'openai_chat' ? settings.aiApiMode : 'auto',
+          autoStart: settings.aiAutoStart === true,
+          serverExecutable: typeof settings.aiServerExecutable === 'string' ? settings.aiServerExecutable : '',
+          serverArgs: typeof settings.aiServerArgs === 'string' ? settings.aiServerArgs : '',
         };
         setConfig(nextConfig);
         if (!nextConfig.model) {
@@ -100,6 +112,9 @@ export const TranslationDialog: React.FC<TranslationDialogProps> = ({ sourceText
           model: nextConfig.model,
           text: sourceText,
           apiMode: nextConfig.apiMode,
+          autoStart: nextConfig.autoStart,
+          serverExecutable: nextConfig.serverExecutable,
+          serverArgs: nextConfig.serverArgs,
         };
         const result = mode === 'summarize'
           ? await window.api.ai.summarize(request)
