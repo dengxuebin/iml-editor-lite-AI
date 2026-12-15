@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, Moon, Sun, Monitor, Palette, Power, Save, Trash2, AlertTriangle, Coffee, Type, ImageDown, FileImage, Link2, SpellCheck, Captions, Languages, KeyRound } from 'lucide-react';
+import { X, Moon, Sun, Monitor, Palette, Power, Save, Trash2, AlertTriangle, Coffee, Type, ImageDown, FileImage, Link2, SpellCheck, Captions, Languages, KeyRound, Play } from 'lucide-react';
 import { getSessionApiKey, setSessionApiKey } from '../../shared/aiSession';
 import { useAppStore, THEME_PRESETS, EDITOR_FONTS, PAGE_WIDTHS, DEFAULT_EDITOR_PREFS, normalizeEditorPrefs, applyEditorPrefs, normalizeImageStorage, type EditorPrefs, type ImageStorage } from '../../stores/appStore';
 import { useShallow } from 'zustand/react/shallow';
@@ -44,6 +44,9 @@ export const SettingsModal: React.FC<Props> = ({ onClose }) => {
     aiBaseUrl: 'http://127.0.0.1:8090/v1',
     aiModel: '',
     aiApiMode: 'auto',
+    aiAutoStart: false,
+    aiServerExecutable: '',
+    aiServerArgs: '',
   });
   const [apiKey, setApiKey] = useState(getSessionApiKey());
 
@@ -66,6 +69,9 @@ export const SettingsModal: React.FC<Props> = ({ onClose }) => {
         aiBaseUrl: typeof settings.aiBaseUrl === 'string' && settings.aiBaseUrl ? settings.aiBaseUrl : 'http://127.0.0.1:8090/v1',
         aiModel: typeof settings.aiModel === 'string' ? settings.aiModel : '',
         aiApiMode: settings.aiApiMode === 'plamo_pfml3' || settings.aiApiMode === 'openai_chat' ? settings.aiApiMode : 'auto',
+        aiAutoStart: settings.aiAutoStart === true,
+        aiServerExecutable: typeof settings.aiServerExecutable === 'string' ? settings.aiServerExecutable : '',
+        aiServerArgs: typeof settings.aiServerArgs === 'string' ? settings.aiServerArgs : '',
       });
       setApiKey(getSessionApiKey());
       applyAppearance(settings.appearanceMode || 'light');
@@ -110,6 +116,14 @@ export const SettingsModal: React.FC<Props> = ({ onClose }) => {
       </label>
     </div>
   );
+  const chooseAiServerExecutable = async () => {
+    const filters = window.api.app.platform === 'win32'
+      ? [{ name: 'Windows 可执行程序', extensions: ['exe'] }]
+      : undefined;
+    const picked = await window.api.dialog.open({ properties: ['openFile'], filters });
+    if (picked?.[0]) setLocal((current) => ({ ...current, aiServerExecutable: picked[0] }));
+  };
+
   const handleClearSession = () => {
     if (window.confirm('这会清空上次的现场：打开着的标签页、还没保存的修改、最近打开的记录。磁盘上的文件不受影响。\n确认后窗口会立即重载，要继续吗？')) {
       // 会话只存在于主窗口，这里通知主窗口清空并重载
@@ -261,7 +275,37 @@ export const SettingsModal: React.FC<Props> = ({ onClose }) => {
                     <label className="text-sm text-secondary fw-500"><KeyRound size={13} /> API Key <span className="text-muted fw-400">（可留空）</span></label>
                     <input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="本地 llama.cpp 通常留空" className="field-input field-input--xs" autoComplete="off" />
                   </div>
-                  <p className="text-xs text-muted">翻译方向：英文 → 简体中文。PLaMo 3 Translate 使用 PFML3 专用翻译协议；PLaMo Prime、Qwen、Llama、Mistral 等通用指令模型使用 OpenAI 兼容协议。选中文字后可用浮动工具栏进行翻译或摘要；摘要需要通用指令模型，PLaMo 3 Translate 不支持摘要。API Key 不会写入设置文件，仅在本次应用运行期间保留。</p>
+                  <div className="settings-divider" />
+                  <div className="settings-row">
+                    <div className="settings-row__label">
+                      <Play size={18} color="var(--text-muted)" />
+                      <div>
+                        <div className="settings-row__title">点击翻译时自动启动本地模型</div>
+                        <div className="settings-row__desc">先检查 API 是否可用；未启动时运行下方程序并等待模型就绪</div>
+                      </div>
+                    </div>
+                    <label className={`toggle ${local.aiAutoStart ? 'toggle--on' : ''}`}>
+                      <input type="checkbox" checked={local.aiAutoStart} onChange={(e) => setLocal((current) => ({ ...current, aiAutoStart: e.target.checked }))} />
+                      <span className="toggle__track"><span className="toggle__thumb" /></span>
+                    </label>
+                  </div>
+                  {local.aiAutoStart && (
+                    <div className="col gap-10">
+                      <div>
+                        <label className="text-sm text-secondary fw-500">模型服务启动程序</label>
+                        <div className="row gap-8">
+                          <input value={local.aiServerExecutable} onChange={(e) => setLocal((current) => ({ ...current, aiServerExecutable: e.target.value }))} placeholder="选择 llama-server.exe 或其他启动器" className="field-input field-input--xs" spellCheck={false} />
+                          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void chooseAiServerExecutable()}>选择…</button>
+                        </div>
+                      </div>
+                      <div>
+                        <label className="text-sm text-secondary fw-500">启动参数</label>
+                        <textarea value={local.aiServerArgs} onChange={(e) => setLocal((current) => ({ ...current, aiServerArgs: e.target.value }))} placeholder={'--model "D:\\models\\your-model.gguf" --host 127.0.0.1 --port 8090 --n-gpu-layers 99 --ctx-size 8192'} className="field-input field-input--xs" rows={3} spellCheck={false} />
+                        <p className="text-xs text-muted">参数直接传给程序，不经过命令解释器。含空格的路径请用双引号；启动参数中的端口必须与 API Base URL 一致。编辑器退出时只会关闭自己启动的模型服务。</p>
+                      </div>
+                    </div>
+                  )}
+                  <p className="text-xs text-muted">翻译方向：英文 → 简体中文。PLaMo 3 Translate 使用 PFML3 专用翻译协议；PLaMo Prime、Qwen、Llama、Mistral 等通用指令模型使用 OpenAI 兼容协议。选中文字后可用浮动工具栏进行翻译或摘要；摘要需要通用指令模型，PLaMo 3 Translate 不支持。API Key 不会写入设置文件，仅在本次应用运行期间保留。</p>
                 </div>
               </div>
             </section>
