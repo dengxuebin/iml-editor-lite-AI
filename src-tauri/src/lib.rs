@@ -1026,11 +1026,18 @@ fn ensure_ai_server(app: &AppHandle, request: &AiTranslateRequest) -> Result<(),
             return Err(format!("找不到模型服务程序：{executable}"));
         }
         let args = split_server_args(&request.server_args)?;
-        let child = Command::new(executable_path)
+        let mut command = Command::new(executable_path);
+        command
             .args(args)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x08000000); // CREATE_NO_WINDOW：后台启动服务时不弹出黑色控制台窗口
+        }
+        let child = command
             .spawn()
             .map_err(|e| format!("启动模型服务失败：{e}"))?;
         eprintln!("[ai-server] started local model server (pid {})", child.id());
