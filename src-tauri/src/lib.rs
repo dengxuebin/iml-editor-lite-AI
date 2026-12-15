@@ -9,6 +9,7 @@ use std::{
     fs,
     io::{Read, Seek, SeekFrom},
     path::{Path, PathBuf},
+    process::{Child, Command, Stdio},
     sync::{mpsc, Mutex},
     time::{Duration, UNIX_EPOCH},
 };
@@ -38,6 +39,8 @@ struct AppState {
     watcher: Mutex<Option<RecommendedWatcher>>,
     /// 标签页里开着的文件的监听；标签页一变就换一个新的
     open_files_watcher: Mutex<Option<RecommendedWatcher>>,
+    /// 仅保存由编辑器自己启动的模型服务；外部启动的服务不由编辑器关闭
+    ai_server_child: Mutex<Option<Child>>,
 }
 
 fn err<E: std::fmt::Display>(e: E) -> String {
@@ -831,7 +834,7 @@ fn clipboard_write_html(html: String, text: String) -> Result<(), String> {
     arboard::Clipboard::new().map_err(err)?.set_html(html, Some(text)).map_err(err)
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 struct AiTranslateRequest {
     base_url: String,
@@ -841,6 +844,13 @@ struct AiTranslateRequest {
     /// auto: PLaMo model names use native PFML3; other models use OpenAI Chat Completions.
     #[serde(default = "default_ai_api_mode")]
     api_mode: String,
+    /// 仅对本地 HTTP 模型服务生效
+    #[serde(default)]
+    auto_start: bool,
+    #[serde(default)]
+    server_executable: String,
+    #[serde(default)]
+    server_args: String,
 }
 
 fn default_ai_api_mode() -> String {
@@ -913,10 +923,141 @@ fn is_local_ai_http_url(url: &str) -> bool {
     matches!(host.to_ascii_lowercase().as_str(), "localhost" | "127.0.0.1")
 }
 
+
+/// 将设置框中的参数按简单命令行规则拆分；不调用 shell，也不做变量展开。
+/// 保留 Windows 路径里的反斜杠，支持单/双引号包裹含空格的参数。
+fn split_server_args(input: &str) -> Result<Vec<String>, String> {
+    let mut args = Vec::new();
+    let mut current = String::new();
+    let mut quote: Option<char> = None;
+    let mut token_started = false;
+    let mut chars = input.chars().peekable();
+
+    while let Some(ch) = chars.next() {
+        match quote {
+            Some(q) if ch == q => quote = None,
+            Some(q) if ch == '\\' && chars.peek() == Some(&q) => {
+                current.push(chars.next().unwrap());
+            }
+            Some(_) => current.push(ch),
+            None if ch == '"' || ch == '\'' => {
+                quote = Some(ch);
+                token_started = true;
+            }
+            None if ch.is_whitespace() => {
+                if token_started {
+                    args.push(std::mem::take(&mut current));
+                    token_started = false;
+                }
+            }
+            None => {
+                current.push(ch);
+                token_started = true;
+            }
+        }
+    }
+
+    if quote.is_some() {
+        return Err("模型启动参数中有未闭合的引号".into());
+    }
+    if token_started {
+        args.push(current);
+    }
+    Ok(args)
+}
+
+fn ai_models_endpoint(base_url: &str) -> String {
+    let root = base_url
+        .trim_end_matches('/')
+        .strip_suffix("/chat/completions")
+        .or_else(|| base_url.trim_end_matches('/').strip_suffix("/completions"))
+        .unwrap_or_else(|| base_url.trim_end_matches('/'));
+    format!("{}/models", root.trim_end_matches('/'))
+}
+
+fn ai_server_ready(base_url: &str, api_key: &str) -> bool {
+    let endpoint = ai_models_endpoint(base_url);
+    let agent = ureq::AgentBuilder::new()
+        .timeout(Duration::from_secs(2))
+        .redirects(0)
+        .build();
+    let mut call = agent.get(&endpoint);
+    if !api_key.trim().is_empty() {
+        call = call.set("Authorization", &format!("Bearer {}", api_key.trim()));
+    }
+    call.call().is_ok()
+}
+
+/// 点击翻译/摘要时检查本地服务；已运行的服务直接复用，只有本程序启动的子进程才会在退出时清理。
+fn ensure_ai_server(app: &AppHandle, request: &AiTranslateRequest) -> Result<(), String> {
+    if !request.auto_start {
+        return Ok(());
+    }
+    let base_url = request.base_url.trim().trim_end_matches('/');
+    if !is_local_ai_http_url(base_url) {
+        return Err("自动启动仅支持本地模型服务；远程 API 请关闭「自动启动模型服务」。".into());
+    }
+
+    let state = app.state::<AppState>();
+    let mut child_slot = state.ai_server_child.lock().map_err(err)?;
+
+    if let Some(child) = child_slot.as_mut() {
+        match child.try_wait().map_err(err)? {
+            Some(status) => {
+                *child_slot = None;
+                eprintln!("[ai-server] managed model server exited: {status}");
+            }
+            None => {}
+        }
+    }
+
+    // 不论服务是用户手动启动还是此前由本程序启动，只要 API 已就绪就不再启动第二份。
+    if ai_server_ready(base_url, &request.api_key) {
+        return Ok(());
+    }
+
+    if child_slot.is_none() {
+        let executable = request.server_executable.trim();
+        if executable.is_empty() {
+            return Err("本地模型服务尚未启动。请在「设置 → AI 翻译配置」中启用自动启动并选择服务程序。".into());
+        }
+        let executable_path = Path::new(executable);
+        if !executable_path.is_file() {
+            return Err(format!("找不到模型服务程序：{executable}"));
+        }
+        let args = split_server_args(&request.server_args)?;
+        let child = Command::new(executable_path)
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("启动模型服务失败：{e}"))?;
+        eprintln!("[ai-server] started local model server (pid {})", child.id());
+        *child_slot = Some(child);
+    }
+
+    // llama.cpp 加载大型 GGUF / Vulkan 权重可能需要较长时间，最长等待 120 秒。
+    for _ in 0..240 {
+        if ai_server_ready(base_url, &request.api_key) {
+            return Ok(());
+        }
+        if let Some(child) = child_slot.as_mut() {
+            if let Some(status) = child.try_wait().map_err(err)? {
+                *child_slot = None;
+                return Err(format!("模型服务启动后退出（{status}）。请检查模型路径和启动参数。"));
+            }
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+
+    Err("模型服务已启动，但 120 秒内 /v1/models 接口仍未就绪。请检查端口是否与 API Base URL 一致、模型是否正常加载。".into())
+}
+
 /// PLaMo 使用原生 PFML3 Completions；其他模型使用 OpenAI Chat Completions 兼容接口。
 /// 所有翻译固定为英文 → 简体中文，旧设置中的日语目标语言不会再传入请求。
 #[tauri::command]
-async fn ai_translate(request: AiTranslateRequest) -> Result<String, String> {
+async fn ai_translate(app: AppHandle, request: AiTranslateRequest) -> Result<String, String> {
     let base_url = request.base_url.trim().trim_end_matches('/').to_string();
     if request.text.trim().is_empty() {
         return Err("没有选中需要翻译的文字".into());
@@ -935,6 +1076,11 @@ async fn ai_translate(request: AiTranslateRequest) -> Result<String, String> {
     }
 
     let api_mode = resolve_ai_api_mode(&request.api_mode, &request.model)?;
+    let app_for_start = app.clone();
+    let start_request = request.clone();
+    tauri::async_runtime::spawn_blocking(move || ensure_ai_server(&app_for_start, &start_request))
+        .await
+        .map_err(err)??;
     let endpoint = ai_translation_endpoint(&base_url, api_mode);
 
     tauri::async_runtime::spawn_blocking(move || {
@@ -1031,7 +1177,7 @@ fn make_ai_summary_system_prompt() -> &'static str {
 
 /// 使用 OpenAI Chat Completions 兼容接口执行摘要。PLaMo Translate/PFML3 专用模型不支持此任务。
 #[tauri::command]
-async fn ai_summarize(request: AiTranslateRequest) -> Result<String, String> {
+async fn ai_summarize(app: AppHandle, request: AiTranslateRequest) -> Result<String, String> {
     let base_url = request.base_url.trim().trim_end_matches('/').to_string();
     if request.text.trim().is_empty() {
         return Err("没有选中需要摘要的文字".into());
@@ -1055,6 +1201,11 @@ async fn ai_summarize(request: AiTranslateRequest) -> Result<String, String> {
             "当前配置的是 PLaMo 3 Translate 专用翻译模型，不支持摘要。请改用通用指令模型（例如 PLaMo 3.1 Prime、Qwen 或 Llama），并将接口协议设为「通用 OpenAI 兼容」。".into()
         );
     }
+    let app_for_start = app.clone();
+    let start_request = request.clone();
+    tauri::async_runtime::spawn_blocking(move || ensure_ai_server(&app_for_start, &start_request))
+        .await
+        .map_err(err)??;
     let endpoint = ai_translation_endpoint(&base_url, "openai_chat");
 
     tauri::async_runtime::spawn_blocking(move || {
@@ -1121,6 +1272,23 @@ mod ai_translation_tests {
     fn auto_mode_uses_pfml3_for_plamo() {
         assert_eq!(resolve_ai_api_mode("auto", "PLaMo-3-Translate-Q8.gguf").unwrap(), "plamo_pfml3");
         assert_eq!(resolve_ai_api_mode("auto", "Qwen3-8B.gguf").unwrap(), "openai_chat");
+    }
+
+    #[test]
+    fn server_args_keep_windows_paths_and_quoted_values() {
+        let args = split_server_args(r#"--model "D:\models\plamo model.gguf" --host 127.0.0.1 --port 8090"#).unwrap();
+        assert_eq!(args, vec!["--model", r"D:\models\plamo model.gguf", "--host", "127.0.0.1", "--port", "8090"]);
+    }
+
+    #[test]
+    fn server_args_reject_unclosed_quotes() {
+        assert!(split_server_args(r#"--model "D:\models\broken.gguf"#).is_err());
+    }
+
+    #[test]
+    fn models_endpoint_uses_v1_models() {
+        assert_eq!(ai_models_endpoint("http://127.0.0.1:8090/v1"), "http://127.0.0.1:8090/v1/models");
+        assert_eq!(ai_models_endpoint("http://127.0.0.1:8090/v1/chat/completions"), "http://127.0.0.1:8090/v1/models");
     }
 
     #[test]
@@ -1508,6 +1676,16 @@ pub fn run() {
         .expect("error while building iML 编辑器");
 
     app.run(|_app, _event| {
+        if let tauri::RunEvent::Exit = &_event {
+            if let Some(state) = _app.try_state::<AppState>() {
+                if let Ok(mut slot) = state.ai_server_child.lock() {
+                    if let Some(mut child) = slot.take() {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                    }
+                }
+            }
+        }
         // macOS：访达里双击 .md、「打开方式」都从这里进来（可能早于窗口就绪，所以先入队）
         #[cfg(any(target_os = "macos", target_os = "ios"))]
         if let tauri::RunEvent::Opened { urls } = &_event {
