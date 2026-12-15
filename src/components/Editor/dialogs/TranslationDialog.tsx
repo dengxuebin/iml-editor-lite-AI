@@ -169,7 +169,7 @@ export const TranslationDialog: React.FC<TranslationDialogProps> = ({ sourceText
         <div className="ai-translation-text ai-translation-text--source">{sourceText}</div>
         <div className="ai-translation-popover__label">
           <span>{outputLabel}</span>
-          {loading && <span className="ai-translation-popover__loading"><LoaderCircle size={13} className="ai-translation-spin" /> 正在{mode === 'summarize' ? '生成摘要' : '翻译'}</span>}
+          {loading && <span className="ai-translation-popover__loading"><LoaderCircle size={13} className="ai-translation-spin" /> {config.autoStart ? '正在启动/连接模型并' : '正在'}{mode === 'summarize' ? '生成摘要' : '翻译'}</span>}
         </div>
         <div className="ai-translation-text ai-translation-text--result">{translated || (loading ? '正在等待模型返回' + taskLabel + '…' : taskLabel + '结果会显示在这里')}</div>
         {error && <div className="ai-translation-error" role="alert">{error}</div>}
