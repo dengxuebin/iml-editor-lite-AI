@@ -81,6 +81,9 @@ declare global {
           autoStart: boolean;
           serverExecutable: string;
           serverArgs: string;
+          modelPath: string;
+          serverHost: string;
+          serverPort: number;
         }) => Promise<string>;
         summarize: (request: {
           baseUrl: string;
@@ -91,6 +94,9 @@ declare global {
           autoStart: boolean;
           serverExecutable: string;
           serverArgs: string;
+          modelPath: string;
+          serverHost: string;
+          serverPort: number;
         }) => Promise<string>;
       };
       appVersion: string;
