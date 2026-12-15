@@ -17,19 +17,44 @@ interface AiConfig {
   apiMode: 'auto' | 'plamo_pfml3' | 'openai_chat';
   autoStart: boolean;
   serverExecutable: string;
-  serverArgs: string;
+  serverHost: string;
+  translationModelPath: string;
+  translationPort: number;
+  translationArgs: string;
+  summaryModelPath: string;
+  summaryPort: number;
+  summaryArgs: string;
 }
 
 const DEFAULT_BASE_URL = 'http://127.0.0.1:8090/v1';
-const PFML3_SUMMARY_ERROR =
-  '当前配置的是 PLaMo 3 Translate 专用翻译模型，不支持摘要。请改用通用指令模型（例如 PLaMo 3.1 Prime、Qwen 或 Llama），并将接口协议设为「通用 OpenAI 兼容」。';
 
-function unsupportedSummaryModel(mode: 'translate' | 'summarize', current: AiConfig) {
-  return mode === 'summarize' &&
-    (current.apiMode === 'plamo_pfml3' ||
-      (current.apiMode === 'auto' &&
-        current.model.toLowerCase().includes('plamo') &&
-        current.model.toLowerCase().includes('translate')));
+function makeAiRequest(config: AiConfig, mode: 'translate' | 'summarize', text: string, apiKey: string) {
+  const isSummary = mode === 'summarize';
+  const modelPath = isSummary ? config.summaryModelPath : config.translationModelPath;
+  const port = isSummary ? config.summaryPort : config.translationPort;
+  const serverArgs = isSummary ? config.summaryArgs : config.translationArgs;
+  const fileName = modelPath.split(/[\\/]/).pop() || '';
+  const model = config.autoStart
+    ? fileName.replace(/\.[^.]+$/, '')
+    : config.model.trim();
+  const baseUrl = config.autoStart
+    ? 'http://127.0.0.1:' + port + '/v1'
+    : config.baseUrl.trim();
+
+  return {
+    baseUrl,
+    apiKey,
+    model,
+    text,
+    // 摘要始终走 Chat Completions；PLaMo Translate 的翻译走 PFML3。
+    apiMode: isSummary ? 'openai_chat' as const : config.apiMode,
+    autoStart: config.autoStart,
+    serverExecutable: config.serverExecutable,
+    serverArgs,
+    modelPath: config.autoStart ? modelPath : '',
+    serverHost: config.serverHost,
+    serverPort: port,
+  };
 }
 
 /** 选区旁的轻量 AI 浮窗：翻译或摘要均复用配置与结果操作。 */
@@ -38,7 +63,15 @@ export const TranslationDialog: React.FC<TranslationDialogProps> = ({ sourceText
   const outputLabel = mode === 'summarize' ? '摘要' : '译文';
   const [config, setConfig] = useState<AiConfig>({
     baseUrl: DEFAULT_BASE_URL, model: '', apiMode: 'auto',
-    autoStart: false, serverExecutable: '', serverArgs: '',
+    autoStart: true,
+    serverExecutable: String.raw`D:\software\llama-vulkan-x64\llama.exe`,
+    serverHost: '127.0.0.1',
+    translationModelPath: String.raw`D:\software\crispasr-vulkan\models\plamo-3-translate-0.8b-Q4_K_M.gguf`,
+    translationPort: 8090,
+    translationArgs: '-m "{model}" --host {host} --port {port} -ngl 99 -c 8192 --alias {model_name}',
+    summaryModelPath: String.raw`C:\Users\dxb\AppData\Local\hy-mt-browser-host\models\mt3-llama-1.0.2.gguf`,
+    summaryPort: 8091,
+    summaryArgs: '-m "{model}" --host {host} --port {port} -ngl 99 -c 8192 --alias {model_name}',
   });
   const [translated, setTranslated] = useState('');
   const [loading, setLoading] = useState(true);
@@ -52,23 +85,14 @@ export const TranslationDialog: React.FC<TranslationDialogProps> = ({ sourceText
       setLoading(false);
       return;
     }
-    if (unsupportedSummaryModel(mode, currentConfig)) {
-      setError(PFML3_SUMMARY_ERROR);
-      setLoading(false);
-      return;
-    }
     setLoading(true); setError(''); setTranslated(''); setCopied(false);
     try {
-      const request = {
-        baseUrl: currentConfig.baseUrl.trim(),
-        apiKey: getSessionApiKey().trim(),
-        model: currentConfig.model.trim(),
-        text: sourceText,
-        apiMode: currentConfig.apiMode,
-        autoStart: currentConfig.autoStart,
-        serverExecutable: currentConfig.serverExecutable,
-        serverArgs: currentConfig.serverArgs,
-      };
+      const request = makeAiRequest(currentConfig, mode, sourceText, getSessionApiKey().trim());
+      if (!request.baseUrl || !request.model) {
+        throw new Error(currentConfig.autoStart
+          ? '请先填写当前任务的模型文件路径。'
+          : '请填写手动 / 远程 API Base URL 和模型名称。');
+      }
       const result = mode === 'summarize'
         ? await window.api.ai.summarize(request)
         : await window.api.ai.translate(request);
@@ -91,9 +115,15 @@ export const TranslationDialog: React.FC<TranslationDialogProps> = ({ sourceText
           baseUrl: typeof settings.aiBaseUrl === 'string' && settings.aiBaseUrl.trim() ? settings.aiBaseUrl.trim() : DEFAULT_BASE_URL,
           model: typeof settings.aiModel === 'string' ? settings.aiModel.trim() : '',
           apiMode: settings.aiApiMode === 'plamo_pfml3' || settings.aiApiMode === 'openai_chat' ? settings.aiApiMode : 'auto',
-          autoStart: settings.aiAutoStart === true,
-          serverExecutable: typeof settings.aiServerExecutable === 'string' ? settings.aiServerExecutable : '',
-          serverArgs: typeof settings.aiServerArgs === 'string' ? settings.aiServerArgs : '',
+          autoStart: typeof settings.aiAutoStart === 'boolean' ? settings.aiAutoStart : true,
+          serverExecutable: typeof settings.aiServerExecutable === 'string' ? settings.aiServerExecutable : String.raw`D:\software\llama-vulkan-x64\llama.exe`,
+          serverHost: typeof settings.aiServerHost === 'string' && settings.aiServerHost ? settings.aiServerHost : '127.0.0.1',
+          translationModelPath: typeof settings.aiTranslationModelPath === 'string' ? settings.aiTranslationModelPath : String.raw`D:\software\crispasr-vulkan\models\plamo-3-translate-0.8b-Q4_K_M.gguf`,
+          translationPort: Number.isInteger(settings.aiTranslationPort) ? settings.aiTranslationPort : 8090,
+          translationArgs: typeof settings.aiTranslationArgs === 'string' ? settings.aiTranslationArgs : '-m "{model}" --host {host} --port {port} -ngl 99 -c 8192 --alias {model_name}',
+          summaryModelPath: typeof settings.aiSummaryModelPath === 'string' ? settings.aiSummaryModelPath : String.raw`C:\Users\dxb\AppData\Local\hy-mt-browser-host\models\mt3-llama-1.0.2.gguf`,
+          summaryPort: Number.isInteger(settings.aiSummaryPort) ? settings.aiSummaryPort : 8091,
+          summaryArgs: typeof settings.aiSummaryArgs === 'string' ? settings.aiSummaryArgs : '-m "{model}" --host {host} --port {port} -ngl 99 -c 8192 --alias {model_name}',
         };
         setConfig(nextConfig);
         if (!nextConfig.model) {
@@ -101,21 +131,12 @@ export const TranslationDialog: React.FC<TranslationDialogProps> = ({ sourceText
           setLoading(false);
           return;
         }
-        if (unsupportedSummaryModel(mode, nextConfig)) {
-          setError(PFML3_SUMMARY_ERROR);
-          setLoading(false);
-          return;
+        const request = makeAiRequest(nextConfig, mode, sourceText, getSessionApiKey().trim());
+        if (!request.baseUrl || !request.model) {
+          throw new Error(nextConfig.autoStart
+            ? '请先填写当前任务的模型文件路径。'
+            : '请填写手动 / 远程 API Base URL 和模型名称。');
         }
-        const request = {
-          baseUrl: nextConfig.baseUrl,
-          apiKey: getSessionApiKey().trim(),
-          model: nextConfig.model,
-          text: sourceText,
-          apiMode: nextConfig.apiMode,
-          autoStart: nextConfig.autoStart,
-          serverExecutable: nextConfig.serverExecutable,
-          serverArgs: nextConfig.serverArgs,
-        };
         const result = mode === 'summarize'
           ? await window.api.ai.summarize(request)
           : await window.api.ai.translate(request);
@@ -169,7 +190,7 @@ export const TranslationDialog: React.FC<TranslationDialogProps> = ({ sourceText
         <div className="ai-translation-text ai-translation-text--source">{sourceText}</div>
         <div className="ai-translation-popover__label">
           <span>{outputLabel}</span>
-          {loading && <span className="ai-translation-popover__loading"><LoaderCircle size={13} className="ai-translation-spin" /> {config.autoStart ? '正在启动/连接模型并' : '正在'}{mode === 'summarize' ? '生成摘要' : '翻译'}</span>}
+          {loading && <span className="ai-translation-popover__loading"><LoaderCircle size={13} className="ai-translation-spin" /> {config.autoStart ? '正在启动/连接当前任务模型并' : '正在'}{mode === 'summarize' ? '生成摘要' : '翻译'}</span>}
         </div>
         <div className="ai-translation-text ai-translation-text--result">{translated || (loading ? '正在等待模型返回' + taskLabel + '…' : taskLabel + '结果会显示在这里')}</div>
         {error && <div className="ai-translation-error" role="alert">{error}</div>}
