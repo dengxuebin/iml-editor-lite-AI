@@ -1018,31 +1018,35 @@ fn expand_server_args(
     Ok(args)
 }
 
-fn ai_models_endpoint(base_url: &str) -> String {
+fn ai_models_endpoints(base_url: &str) -> [String; 2] {
     let root = base_url
         .trim_end_matches('/')
         .strip_suffix("/chat/completions")
         .or_else(|| base_url.trim_end_matches('/').strip_suffix("/completions"))
         .unwrap_or_else(|| base_url.trim_end_matches('/'));
-    let root = root.trim_end_matches('/');
-    if root.ends_with("/v1") {
-        format!("{root}/models")
-    } else {
-        format!("{root}/v1/models")
-    }
+    let service_root = root.trim_end_matches('/').strip_suffix("/v1").unwrap_or(root.trim_end_matches('/'));
+    [
+        format!("{service_root}/v1/models"),
+        format!("{service_root}/models"),
+    ]
+}
+
+fn ai_models_endpoint(base_url: &str) -> String {
+    ai_models_endpoints(base_url)[0].clone()
 }
 
 fn ai_server_ready(base_url: &str, api_key: &str) -> bool {
-    let endpoint = ai_models_endpoint(base_url);
     let agent = ureq::AgentBuilder::new()
         .timeout(Duration::from_millis(500))
         .redirects(0)
         .build();
-    let mut call = agent.get(&endpoint);
-    if !api_key.trim().is_empty() {
-        call = call.set("Authorization", &format!("Bearer {}", api_key.trim()));
-    }
-    call.call().is_ok()
+    ai_models_endpoints(base_url).iter().any(|endpoint| {
+        let mut call = agent.get(endpoint);
+        if !api_key.trim().is_empty() {
+            call = call.set("Authorization", &format!("Bearer {}", api_key.trim()));
+        }
+        call.call().is_ok()
+    })
 }
 
 /// 点击翻译/摘要时检查本地服务；每种任务按自己的模型路径与端口启动并缓存进程。
@@ -1077,7 +1081,7 @@ fn ensure_ai_server(app: &AppHandle, request: &AiTranslateRequest) -> Result<(),
     }
 
     let state = app.state::<AppState>();
-    let process_key = format!("{base_url}|{model_path}");
+    let process_key = format!("{base_url}|{model_path}|{executable}|{}", request.server_args);
     let port_prefix = format!("{base_url}|");
 
     // 启动锁只保护检查/创建过程；等待模型就绪时释放，退出事件随时可以结束子进程。
