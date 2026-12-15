@@ -214,7 +214,7 @@ export const MarkdownEditor: React.FC = () => {
                 to,
                 text: selectedText,
                 docText: update.state.doc.toString(),
-                left: Math.max(8, Math.min(coords.right + 8, window.innerWidth - 112)),
+                left: Math.max(8, Math.min(coords.right + 8, window.innerWidth - 190)),
                 top: Math.max(8, coords.top - 38),
               });
             }
