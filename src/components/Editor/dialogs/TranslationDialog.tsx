@@ -129,11 +129,16 @@ export const TranslationDialog: React.FC<TranslationDialogProps> = ({ sourceText
       try {
         const settings = await window.api.app.getSettings();
         if (!active) return;
+        // Migrate old shared-API settings: if per-task model paths do not exist yet,
+        // prefer the new separate local translation/summary launch profiles.
+        const hasTaskModelProfiles =
+          typeof settings.aiTranslationModelPath === 'string' &&
+          typeof settings.aiSummaryModelPath === 'string';
         const nextConfig: AiConfig = {
           baseUrl: typeof settings.aiBaseUrl === 'string' && settings.aiBaseUrl.trim() ? settings.aiBaseUrl.trim() : DEFAULT_BASE_URL,
           model: typeof settings.aiModel === 'string' ? settings.aiModel.trim() : '',
           apiMode: settings.aiApiMode === 'plamo_pfml3' || settings.aiApiMode === 'openai_chat' ? settings.aiApiMode : 'auto',
-          autoStart: typeof settings.aiAutoStart === 'boolean' ? settings.aiAutoStart : true,
+          autoStart: hasTaskModelProfiles ? settings.aiAutoStart === true : true,
           serverExecutable: typeof settings.aiServerExecutable === 'string' ? settings.aiServerExecutable : String.raw`D:\software\llama-vulkan-x64\llama.exe`,
           serverHost: typeof settings.aiServerHost === 'string' && settings.aiServerHost ? settings.aiServerHost : '127.0.0.1',
           translationModelPath: typeof settings.aiTranslationModelPath === 'string' ? settings.aiTranslationModelPath : String.raw`D:\software\crispasr-vulkan\models\plamo-3-translate-0.8b-Q4_K_M.gguf`,
