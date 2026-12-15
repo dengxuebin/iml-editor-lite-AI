@@ -252,7 +252,7 @@ export const SettingsModal: React.FC<Props> = ({ onClose }) => {
             </section>
 
             <section>
-              <h3 className="settings-section-title"><Languages size={14} /> AI 翻译配置</h3>
+              <h3 className="settings-section-title"><Languages size={14} /> AI 翻译与摘要配置</h3>
               <div className="settings-card">
                 <div className="col gap-10">
                   <div>
