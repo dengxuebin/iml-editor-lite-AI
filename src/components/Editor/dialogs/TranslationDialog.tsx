@@ -80,10 +80,23 @@ export const TranslationDialog: React.FC<TranslationDialogProps> = ({ sourceText
   const panelRef = useRef<HTMLDivElement>(null);
 
   const requestTask = async (currentConfig: AiConfig) => {
-    if (!currentConfig.baseUrl.trim() || !currentConfig.model.trim()) {
-      setError('请先在「设置 → AI 翻译配置」中填写 API Base URL 和模型名称。');
+    if (!currentConfig.autoStart && (!currentConfig.baseUrl.trim() || !currentConfig.model.trim())) {
+      setError('请先在「设置 → AI 翻译配置」中填写手动 / 远程 API Base URL 和模型名称。');
       setLoading(false);
       return;
+    }
+    if (currentConfig.autoStart) {
+      const modelPath = mode === 'summarize' ? currentConfig.summaryModelPath : currentConfig.translationModelPath;
+      if (!currentConfig.serverExecutable.trim() || !modelPath.trim()) {
+        setError('请先在设置中填写模型服务程序和当前任务的模型文件路径。');
+        setLoading(false);
+        return;
+      }
+      if (currentConfig.translationPort === currentConfig.summaryPort) {
+        setError('翻译和摘要服务必须使用不同端口。');
+        setLoading(false);
+        return;
+      }
     }
     setLoading(true); setError(''); setTranslated(''); setCopied(false);
     try {
@@ -126,10 +139,19 @@ export const TranslationDialog: React.FC<TranslationDialogProps> = ({ sourceText
           summaryArgs: typeof settings.aiSummaryArgs === 'string' ? settings.aiSummaryArgs : '-m "{model}" --host {host} --port {port} -ngl 99 -c 8192 --alias {model_name}',
         };
         setConfig(nextConfig);
-        if (!nextConfig.model) {
-          setError('请先在「设置 → AI 翻译配置」中填写模型名称。');
+        if (!nextConfig.autoStart && !nextConfig.model) {
+          setError('请先在「设置 → AI 翻译配置」中填写手动 / 远程模型名称。');
           setLoading(false);
           return;
+        }
+        if (nextConfig.autoStart) {
+          const modelPath = mode === 'summarize' ? nextConfig.summaryModelPath : nextConfig.translationModelPath;
+          if (!nextConfig.serverExecutable.trim() || !modelPath.trim()) {
+            throw new Error('请先在设置中填写模型服务程序和当前任务的模型文件路径。');
+          }
+          if (nextConfig.translationPort === nextConfig.summaryPort) {
+            throw new Error('翻译和摘要服务必须使用不同端口。');
+          }
         }
         const request = makeAiRequest(nextConfig, mode, sourceText, getSessionApiKey().trim());
         if (!request.baseUrl || !request.model) {
@@ -196,11 +218,11 @@ export const TranslationDialog: React.FC<TranslationDialogProps> = ({ sourceText
         {error && <div className="ai-translation-error" role="alert">{error}</div>}
       </div>
       <div className="ai-translation-popover__footer">
-        {error && (!config.model.trim() || unsupportedSummaryModel(mode, config)) ? (
+        {error && (!config.autoStart && !config.model.trim()) ? (
           <button className="btn btn-primary btn-sm" onClick={openSettings}><Settings2 size={14} /> 配置 AI</button>
         ) : (
           <>
-            <button className="btn btn-ghost btn-sm" onClick={() => void requestTask(config)} disabled={loading || !config.model.trim()}><RefreshCw size={13} /> 重试</button>
+            <button className="btn btn-ghost btn-sm" onClick={() => void requestTask(config)} disabled={loading || (!config.autoStart && !config.model.trim())}><RefreshCw size={13} /> 重试</button>
             <button className="btn btn-ghost btn-sm" onClick={() => void copyTranslation()} disabled={!translated || loading}><Copy size={13} /> {copied ? '已复制' : '复制'}</button>
             <button className="btn btn-primary btn-sm" onMouseDown={(event) => event.preventDefault()} onClick={applyTranslation} disabled={!translated || loading}><ArrowLeftRight size={13} /> 替换原文</button>
           </>
