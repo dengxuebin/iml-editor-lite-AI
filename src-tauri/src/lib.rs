@@ -1086,7 +1086,7 @@ fn ensure_ai_server(app: &AppHandle, request: &AiTranslateRequest) -> Result<(),
         let obsolete_keys = {
             let children = state.ai_server_children.lock().map_err(err)?;
             children.keys()
-                .filter(|key| key.starts_with(&port_prefix) && **key != process_key)
+                .filter(|key| key.starts_with(&port_prefix) && key.as_str() != process_key.as_str())
                 .cloned()
                 .collect::<Vec<_>>()
         };
