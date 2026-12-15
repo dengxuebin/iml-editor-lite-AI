@@ -148,7 +148,7 @@ export const TranslationDialog: React.FC<TranslationDialogProps> = ({ sourceText
   const applyTranslation = () => {
     if (!translated) return;
     if (onApply(translated)) onClose();
-    else setError('原文或标签页已发生变化。为避免覆盖新内容，未替换；请重新选择文字翻译。');
+    else setError('原文或标签页已发生变化。为避免覆盖新内容，未替换；请重新选择文字后重试。');
   };
   const openSettings = () => { onClose(); useAppStore.getState().openDialog('settings'); };
 
