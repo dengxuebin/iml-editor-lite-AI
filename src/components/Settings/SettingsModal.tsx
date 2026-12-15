@@ -252,7 +252,7 @@ export const SettingsModal: React.FC<Props> = ({ onClose }) => {
                   <div>
                     <label className="text-sm text-secondary fw-500">模型接口协议</label>
                     <select value={local.aiApiMode} onChange={(e) => setLocal((s) => ({ ...s, aiApiMode: e.target.value }))} className="field-input field-input--xs">
-                      <option value="auto">自动判断（模型名含 PLaMo 时使用 PFML3）</option>
+                      <option value="auto">自动判断（仅 PLaMo Translate 使用 PFML3）</option>
                       <option value="plamo_pfml3">PLaMo 3 Translate（原生 PFML3 /v1/completions）</option>
                       <option value="openai_chat">通用 OpenAI 兼容（/v1/chat/completions）</option>
                     </select>
@@ -261,7 +261,7 @@ export const SettingsModal: React.FC<Props> = ({ onClose }) => {
                     <label className="text-sm text-secondary fw-500"><KeyRound size={13} /> API Key <span className="text-muted fw-400">（可留空）</span></label>
                     <input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="本地 llama.cpp 通常留空" className="field-input field-input--xs" autoComplete="off" />
                   </div>
-                  <p className="text-xs text-muted">固定翻译方向：英文 → 简体中文。PLaMo 3 Translate 请选择 PFML3；Qwen、Llama、Mistral 等其他模型请选择通用 OpenAI 兼容协议（服务端需提供对应 API）。API Key 不会写入设置文件，仅在本次应用运行期间保留；保存后，选中文字即可自动翻译。</p>
+                  <p className="text-xs text-muted">翻译方向：英文 → 简体中文。PLaMo 3 Translate 使用 PFML3 专用翻译协议；PLaMo Prime、Qwen、Llama、Mistral 等通用指令模型使用 OpenAI 兼容协议。选中文字后可用浮动工具栏进行翻译或摘要；摘要需要通用指令模型，PLaMo 3 Translate 不支持摘要。API Key 不会写入设置文件，仅在本次应用运行期间保留。</p>
                 </div>
               </div>
             </section>
