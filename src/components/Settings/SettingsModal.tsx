@@ -280,7 +280,7 @@ export const SettingsModal: React.FC<Props> = ({ onClose }) => {
                     <div className="settings-row__label">
                       <Play size={18} color="var(--text-muted)" />
                       <div>
-                        <div className="settings-row__title">点击翻译时自动启动本地模型</div>
+                        <div className="settings-row__title">点击 AI 操作时自动启动本地模型</div>
                         <div className="settings-row__desc">先检查 API 是否可用；未启动时运行下方程序并等待模型就绪</div>
                       </div>
                     </div>
