@@ -40,7 +40,8 @@ struct AppState {
     /// 标签页里开着的文件的监听；标签页一变就换一个新的
     open_files_watcher: Mutex<Option<RecommendedWatcher>>,
     /// 仅保存由编辑器自己启动的模型服务；外部启动的服务不由编辑器关闭
-    ai_server_child: Mutex<Option<Child>>,
+    /// 由编辑器启动的本地服务，按任务 API 地址分别管理（翻译和摘要可使用不同模型与端口）
+    ai_server_children: Mutex<HashMap<String, Child>>,
     /// 串行化多个几乎同时触发的 AI 请求；退出事件不拿这把锁，避免卡住应用关闭
     ai_server_start_lock: Mutex<()>,
     /// 应用退出时置位，阻止等待锁的请求在退出后再启动模型
@@ -855,10 +856,27 @@ struct AiTranslateRequest {
     server_executable: String,
     #[serde(default)]
     server_args: String,
+    /// 此任务使用的 GGUF/模型文件
+    #[serde(default)]
+    model_path: String,
+    /// 本地模型服务监听地址
+    #[serde(default = "default_ai_server_host")]
+    server_host: String,
+    /// 本地模型服务监听端口
+    #[serde(default = "default_ai_server_port")]
+    server_port: u16,
 }
 
 fn default_ai_api_mode() -> String {
     "auto".to_string()
+}
+
+fn default_ai_server_host() -> String {
+    "127.0.0.1".to_string()
+}
+
+fn default_ai_server_port() -> u16 {
+    8090
 }
 
 fn resolve_ai_api_mode(api_mode: &str, model: &str) -> Result<&'static str, String> {
@@ -970,6 +988,36 @@ fn split_server_args(input: &str) -> Result<Vec<String>, String> {
     Ok(args)
 }
 
+
+/// Parse a reusable server-argument template and substitute paths/addresses as individual
+/// argument values. Tokenization happens before substitution, so model paths containing
+/// spaces remain a single argv item.
+fn expand_server_args(
+    template: &str,
+    model_path: &str,
+    host: &str,
+    port: u16,
+) -> Result<Vec<String>, String> {
+    let model_name = Path::new(model_path)
+        .file_stem()
+        .and_then(|name| name.to_str())
+        .filter(|name| !name.trim().is_empty())
+        .unwrap_or("local-model");
+    let port_text = port.to_string();
+    let mut args = split_server_args(template)?;
+    for arg in &mut args {
+        *arg = arg
+            .replace("{model}", model_path)
+            .replace("{host}", host)
+            .replace("{port}", &port_text)
+            .replace("{model_name}", model_name);
+    }
+    if !template.contains("{model}") || !template.contains("{host}") || !template.contains("{port}") {
+        return Err("启动参数模板必须包含 {model}、{host} 和 {port}，以便自动传入模型路径与监听地址。".into());
+    }
+    Ok(args)
+}
+
 fn ai_models_endpoint(base_url: &str) -> String {
     let root = base_url
         .trim_end_matches('/')
@@ -992,7 +1040,7 @@ fn ai_server_ready(base_url: &str, api_key: &str) -> bool {
     call.call().is_ok()
 }
 
-/// 点击翻译/摘要时检查本地服务；已运行的服务直接复用，只有本程序启动的子进程才会在退出时清理。
+/// 点击翻译/摘要时检查本地服务；每种任务按自己的模型路径与端口启动并缓存进程。
 fn ensure_ai_server(app: &AppHandle, request: &AiTranslateRequest) -> Result<(), String> {
     if !request.auto_start {
         return Ok(());
@@ -1001,8 +1049,31 @@ fn ensure_ai_server(app: &AppHandle, request: &AiTranslateRequest) -> Result<(),
     if !is_local_ai_http_url(base_url) {
         return Err("自动启动仅支持本地模型服务；远程 API 请关闭「自动启动模型服务」。".into());
     }
+    let executable = request.server_executable.trim();
+    if executable.is_empty() {
+        return Err("请在设置中选择本地模型服务程序。".into());
+    }
+    if !Path::new(executable).is_file() {
+        return Err(format!("找不到模型服务程序：{executable}"));
+    }
+    let model_path = request.model_path.trim();
+    if model_path.is_empty() {
+        return Err("请在设置中填写当前任务的模型文件路径。".into());
+    }
+    if !Path::new(model_path).is_file() {
+        return Err(format!("找不到模型文件：{model_path}"));
+    }
+    if request.server_port == 0 {
+        return Err("模型服务端口必须在 1 至 65535 之间。".into());
+    }
+    let host = request.server_host.trim();
+    if host.is_empty() || !(host == "127.0.0.1" || host.eq_ignore_ascii_case("localhost")) {
+        return Err("为避免把本地模型服务暴露到局域网，监听地址目前只允许 127.0.0.1 或 localhost。".into());
+    }
 
     let state = app.state::<AppState>();
+    let process_key = base_url.to_string();
+
     // 启动锁只保护检查/创建过程；等待模型就绪时释放，退出事件随时可以结束子进程。
     {
         let _starting = state.ai_server_start_lock.lock().map_err(err)?;
@@ -1010,33 +1081,32 @@ fn ensure_ai_server(app: &AppHandle, request: &AiTranslateRequest) -> Result<(),
             return Err("应用正在退出，已取消模型启动。".into());
         }
 
-        // 不论服务是用户手动启动还是此前由本程序启动，只要 API 已就绪就不再启动第二份。
+        // 用户可能已手动启动同一端口的服务；就绪则直接使用，不创建重复进程。
         if ai_server_ready(base_url, &request.api_key) {
             return Ok(());
         }
 
-        let needs_spawn = {
-            let mut child_slot = state.ai_server_child.lock().map_err(err)?;
-            if let Some(child) = child_slot.as_mut() {
-                if let Some(status) = child.try_wait().map_err(err)? {
-                    *child_slot = None;
-                    eprintln!("[ai-server] managed model server exited: {status}");
-                }
+        let exited_status = {
+            let mut children = state.ai_server_children.lock().map_err(err)?;
+            match children.get_mut(&process_key) {
+                Some(child) => child.try_wait().map_err(err)?,
+                None => None,
             }
-            child_slot.is_none()
         };
+        if let Some(status) = exited_status {
+            state.ai_server_children.lock().map_err(err)?.remove(&process_key);
+            eprintln!("[ai-server] managed model server exited: {status}");
+        }
 
-        if needs_spawn {
-            let executable = request.server_executable.trim();
-            if executable.is_empty() {
-                return Err("本地模型服务尚未启动。请在「设置 → AI 翻译配置」中启用自动启动并选择服务程序。".into());
-            }
-            let executable_path = Path::new(executable);
-            if !executable_path.is_file() {
-                return Err(format!("找不到模型服务程序：{executable}"));
-            }
-            let args = split_server_args(&request.server_args)?;
-            let mut command = Command::new(executable_path);
+        let already_managed = state.ai_server_children.lock().map_err(err)?.contains_key(&process_key);
+        if !already_managed {
+            let args = expand_server_args(
+                &request.server_args,
+                model_path,
+                host,
+                request.server_port,
+            )?;
+            let mut command = Command::new(executable);
             command
                 .args(args)
                 .stdin(Stdio::null())
@@ -1050,12 +1120,17 @@ fn ensure_ai_server(app: &AppHandle, request: &AiTranslateRequest) -> Result<(),
             let child = command
                 .spawn()
                 .map_err(|e| format!("启动模型服务失败：{e}"))?;
-            eprintln!("[ai-server] started local model server (pid {})", child.id());
-            *state.ai_server_child.lock().map_err(err)? = Some(child);
+            eprintln!(
+                "[ai-server] started {} model server (pid {}, port {})",
+                Path::new(model_path).file_name().and_then(|n| n.to_str()).unwrap_or("model"),
+                child.id(),
+                request.server_port
+            );
+            state.ai_server_children.lock().map_err(err)?.insert(process_key.clone(), child);
         }
     }
 
-    // llama.cpp 加载大型 GGUF / Vulkan 权重可能需要较长时间；最长等待 120 秒。
+    // llama.cpp 加载 GGUF/Vulkan 权重可能需要较长时间；每个任务最多等待 120 秒。
     let deadline = std::time::Instant::now() + Duration::from_secs(120);
     while std::time::Instant::now() < deadline {
         if state.ai_server_shutting_down.load(Ordering::Acquire) {
@@ -1065,19 +1140,22 @@ fn ensure_ai_server(app: &AppHandle, request: &AiTranslateRequest) -> Result<(),
             return Ok(());
         }
         {
-            let mut child_slot = state.ai_server_child.lock().map_err(err)?;
-            let Some(child) = child_slot.as_mut() else {
+            let mut children = state.ai_server_children.lock().map_err(err)?;
+            let Some(child) = children.get_mut(&process_key) else {
                 return Err("模型服务已被关闭；请重新启动翻译或摘要操作。".into());
             };
             if let Some(status) = child.try_wait().map_err(err)? {
-                *child_slot = None;
-                return Err(format!("模型服务启动后退出（{status}）。请检查模型路径和启动参数。"));
+                children.remove(&process_key);
+                return Err(format!("模型服务启动后退出（{status}）。请检查启动程序、模型路径和参数。"));
             }
         }
         std::thread::sleep(Duration::from_millis(250));
     }
 
-    Err("模型服务已启动，但 120 秒内 /v1/models 接口仍未就绪。请检查端口是否与 API Base URL 一致、模型是否正常加载。".into())
+    Err(format!(
+        "模型服务已启动，但 120 秒内 http://127.0.0.1:{}/v1/models 仍未就绪。请确认启动程序支持 HTTP Server 模式，并检查参数模板。",
+        request.server_port
+    ))
 }
 
 /// PLaMo 使用原生 PFML3 Completions；其他模型使用 OpenAI Chat Completions 兼容接口。
@@ -1304,6 +1382,31 @@ mod ai_translation_tests {
     fn server_args_keep_windows_paths_and_quoted_values() {
         let args = split_server_args(r#"--model "D:\models\plamo model.gguf" --host 127.0.0.1 --port 8090"#).unwrap();
         assert_eq!(args, vec!["--model", r"D:\models\plamo model.gguf", "--host", "127.0.0.1", "--port", "8090"]);
+    }
+
+    #[test]
+    fn server_args_expand_task_model_path_and_port_without_splitting_spaces() {
+        let args = expand_server_args(
+            r#"-m "{model}" --host {host} --port {port} --alias {model_name}"#,
+            r#"D:\My Models\plamo translate.gguf"#,
+            "127.0.0.1",
+            8090,
+        ).unwrap();
+        assert_eq!(args, vec![
+            "-m",
+            r#"D:\My Models\plamo translate.gguf"#,
+            "--host",
+            "127.0.0.1",
+            "--port",
+            "8090",
+            "--alias",
+            "plamo translate",
+        ]);
+    }
+
+    #[test]
+    fn server_args_require_model_host_and_port_placeholders() {
+        assert!(expand_server_args("-m model.gguf --port 8090", "model.gguf", "127.0.0.1", 8090).is_err());
     }
 
     #[test]
@@ -1706,8 +1809,8 @@ pub fn run() {
             if let Some(state) = _app.try_state::<AppState>() {
                 state.ai_server_shutting_down.store(true, Ordering::Release);
                 if let Ok(_starting) = state.ai_server_start_lock.lock() {
-                    if let Ok(mut slot) = state.ai_server_child.lock() {
-                        if let Some(mut child) = slot.take() {
+                    if let Ok(mut children) = state.ai_server_children.lock() {
+                        for (_, mut child) in children.drain() {
                             let _ = child.kill();
                             let _ = child.wait();
                         }
