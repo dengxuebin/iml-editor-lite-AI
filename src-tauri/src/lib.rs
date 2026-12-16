@@ -1527,6 +1527,23 @@ mod ai_translation_tests {
     }
 
     #[test]
+    fn selected_llama_cli_prefers_sibling_http_server_binary() {
+        let folder = std::env::temp_dir().join(format!("iml-ai-server-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&folder);
+        fs::create_dir_all(&folder).unwrap();
+        let cli = folder.join("llama.exe");
+        let server = folder.join("llama-server.exe");
+        fs::write(&cli, b"test").unwrap();
+        fs::write(&server, b"test").unwrap();
+
+        assert_eq!(resolve_ai_server_executable(cli.to_str().unwrap()), server);
+
+        fs::remove_file(&server).unwrap();
+        assert_eq!(resolve_ai_server_executable(cli.to_str().unwrap()), cli);
+        let _ = fs::remove_dir_all(&folder);
+    }
+
+    #[test]
     fn server_args_reject_unclosed_quotes() {
         assert!(split_server_args(r#"--model "D:\models\broken.gguf"#).is_err());
     }
