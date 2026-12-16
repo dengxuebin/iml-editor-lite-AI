@@ -270,7 +270,7 @@ export const TranslationDialog: React.FC<TranslationDialogProps> = ({
           className="btn btn-ghost btn-sm"
           onClick={() => void chooseModelFiles()}
           disabled={pickingModel || !configReady}
-          title="选择或更换 GGUF 模型和 llama 启动程序"
+          title="选择 GGUF 模型和 llama 程序；若同目录存在 llama-server.exe，会优先使用服务器版本"
           style={{ maxWidth: 170, minWidth: 0 }}
         >
           <BrainCircuit size={14} />
