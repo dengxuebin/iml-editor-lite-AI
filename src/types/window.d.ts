@@ -78,6 +78,25 @@ declare global {
           model: string;
           text: string;
           apiMode: 'auto' | 'plamo_pfml3' | 'openai_chat';
+          autoStart: boolean;
+          serverExecutable: string;
+          serverArgs: string;
+          modelPath: string;
+          serverHost: string;
+          serverPort: number;
+        }) => Promise<string>;
+        summarize: (request: {
+          baseUrl: string;
+          apiKey: string;
+          model: string;
+          text: string;
+          apiMode: 'auto' | 'plamo_pfml3' | 'openai_chat';
+          autoStart: boolean;
+          serverExecutable: string;
+          serverArgs: string;
+          modelPath: string;
+          serverHost: string;
+          serverPort: number;
         }) => Promise<string>;
       };
       appVersion: string;

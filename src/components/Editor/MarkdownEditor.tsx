@@ -26,7 +26,7 @@ import { loadMermaid } from '../../utils/mermaidLoader';
 import { openWikiLink } from '../../utils/wikiOpen';
 import { dataUrlFold } from './dataUrlFold';
 import { TranslationDialog } from './dialogs/TranslationDialog';
-import { Languages } from 'lucide-react';
+import { Languages, ListChecks } from 'lucide-react';
 import '../styles/editor.css';
 
 /** 每个标签页在源码区滚到哪：所有标签页共用一个编辑器，不记的话切过去就是上一篇的位置（#11） */
@@ -50,6 +50,7 @@ export const MarkdownEditor: React.FC = () => {
   } | null>(null);
   const [translation, setTranslation] = useState<{
     tabId: string; from: number; to: number; text: string; docText: string;
+    mode: 'translate' | 'summarize';
     position: { left: number; top: number };
   } | null>(null);
 
@@ -213,7 +214,7 @@ export const MarkdownEditor: React.FC = () => {
                 to,
                 text: selectedText,
                 docText: update.state.doc.toString(),
-                left: Math.max(8, Math.min(coords.right + 8, window.innerWidth - 112)),
+                left: Math.max(8, Math.min(coords.right + 8, window.innerWidth - 190)),
                 top: Math.max(8, coords.top - 38),
               });
             }
@@ -366,34 +367,44 @@ export const MarkdownEditor: React.FC = () => {
     };
   }, [activeTabId, cmView]);
 
+  const openSourceSelectionTask = (mode: 'translate' | 'summarize') => {
+    if (!sourceSelection) return;
+    setTranslation({
+      tabId: sourceSelection.tabId,
+      from: sourceSelection.from,
+      to: sourceSelection.to,
+      text: sourceSelection.text,
+      docText: sourceSelection.docText,
+      mode,
+      position: {
+        left: Math.max(12, Math.min(sourceSelection.left, window.innerWidth - 444)),
+        top: Math.max(12, Math.min(sourceSelection.top + 42, window.innerHeight - 330)),
+      },
+    });
+    setSourceSelection(null);
+  };
+
   if (!activeTab) return null;
 
   return (
     <div className="md-split">
       {sourceSelection && (
-        <button
-          className="btn btn-primary btn-sm"
+        <div
+          className="source-selection-actions"
           style={{ position: 'fixed', left: sourceSelection.left, top: sourceSelection.top, zIndex: 1000, display: 'inline-flex', alignItems: 'center', gap: 6 }}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => {
-            setTranslation({
-              tabId: sourceSelection.tabId,
-              from: sourceSelection.from,
-              to: sourceSelection.to,
-              text: sourceSelection.text,
-              docText: sourceSelection.docText,
-              position: {
-                left: Math.max(12, Math.min(sourceSelection.left, window.innerWidth - 444)),
-                top: Math.max(12, Math.min(sourceSelection.top + 42, window.innerHeight - 330)),
-              },
-            });
-            setSourceSelection(null);
-          }}
-        ><Languages size={14} /> AI 翻译</button>
+        >
+          <button className="btn btn-primary btn-sm" onMouseDown={(e) => e.preventDefault()} onClick={() => openSourceSelectionTask('translate')}>
+            <Languages size={14} /> AI 翻译
+          </button>
+          <button className="btn btn-ghost btn-sm" onMouseDown={(e) => e.preventDefault()} onClick={() => openSourceSelectionTask('summarize')}>
+            <ListChecks size={14} /> 摘要
+          </button>
+        </div>
       )}
       {translation && (
         <TranslationDialog
           sourceText={translation.text}
+          mode={translation.mode}
           position={translation.position}
           onClose={() => setTranslation(null)}
           onApply={(translatedText) => {

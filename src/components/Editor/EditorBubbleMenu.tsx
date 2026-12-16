@@ -5,17 +5,18 @@ import { BubbleMenu } from '@tiptap/react';
 import {
   Bold, Italic, Underline as UnderlineIcon, Code, Plus, Trash2, Columns, Rows, LayoutGrid,
   Type, ListOrdered, List, SquareCheck, Quote, FileCode,
-  AlignLeft, AlignCenter, AlignRight, Languages,
+  AlignLeft, AlignCenter, AlignRight, Languages, ListChecks,
 } from 'lucide-react';
 
 interface Props {
   editor: Editor;
   onToggleCodeBlock: () => void;
   onTranslate: () => void;
+  onSummarize: () => void;
 }
 
 /** 选中文本后的浮动菜单：格式，以及代码块语言与表格操作 */
-export const EditorBubbleMenu: React.FC<Props> = ({ editor, onToggleCodeBlock, onTranslate }) => (
+export const EditorBubbleMenu: React.FC<Props> = ({ editor, onToggleCodeBlock, onTranslate, onSummarize }) => (
     <BubbleMenu 
       editor={editor} 
       tippyOptions={{ 
@@ -59,6 +60,13 @@ export const EditorBubbleMenu: React.FC<Props> = ({ editor, onToggleCodeBlock, o
             title="翻译选中文字"
             aria-label="翻译选中文字"
           ><Languages size={14} /> 翻译</button>
+          <button
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={onSummarize}
+            className="toolbar-btn"
+            title="总结选中文字"
+            aria-label="总结选中文字"
+          ><ListChecks size={14} /> 摘要</button>
         </div>
         {editor.isActive('codeBlock') && (
           <>

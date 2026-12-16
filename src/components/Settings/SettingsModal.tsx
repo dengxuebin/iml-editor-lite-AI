@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, Moon, Sun, Monitor, Palette, Power, Save, Trash2, AlertTriangle, Coffee, Type, ImageDown, FileImage, Link2, SpellCheck, Captions, Languages, KeyRound } from 'lucide-react';
+import { X, Moon, Sun, Monitor, Palette, Power, Save, Trash2, AlertTriangle, Coffee, Type, ImageDown, FileImage, Link2, SpellCheck, Captions, Languages } from 'lucide-react';
 import { getSessionApiKey, setSessionApiKey } from '../../shared/aiSession';
 import { useAppStore, THEME_PRESETS, EDITOR_FONTS, PAGE_WIDTHS, DEFAULT_EDITOR_PREFS, normalizeEditorPrefs, applyEditorPrefs, normalizeImageStorage, type EditorPrefs, type ImageStorage } from '../../stores/appStore';
 import { useShallow } from 'zustand/react/shallow';
@@ -44,6 +44,15 @@ export const SettingsModal: React.FC<Props> = ({ onClose }) => {
     aiBaseUrl: 'http://127.0.0.1:8090/v1',
     aiModel: '',
     aiApiMode: 'auto',
+    aiAutoStart: true,
+    aiServerExecutable: "D:\\software\\llama-vulkan-x64\\llama.exe",
+    aiServerHost: '127.0.0.1',
+    aiTranslationModelPath: "D:\\software\\crispasr-vulkan\\models\\plamo-3-translate-0.8b-Q4_K_M.gguf",
+    aiTranslationPort: 8090,
+    aiTranslationArgs: "-m \"{model}\" --host {host} --port {port} -ngl 99 -c 8192 --alias {model_name}",
+    aiSummaryModelPath: "C:\\Users\\dxb\\AppData\\Local\\hy-mt-browser-host\\models\\mt3-llama-1.0.2.gguf",
+    aiSummaryPort: 8091,
+    aiSummaryArgs: "-m \"{model}\" --host {host} --port {port} -ngl 99 -c 8192 --alias {model_name}",
   });
   const [apiKey, setApiKey] = useState(getSessionApiKey());
 
@@ -66,6 +75,15 @@ export const SettingsModal: React.FC<Props> = ({ onClose }) => {
         aiBaseUrl: typeof settings.aiBaseUrl === 'string' && settings.aiBaseUrl ? settings.aiBaseUrl : 'http://127.0.0.1:8090/v1',
         aiModel: typeof settings.aiModel === 'string' ? settings.aiModel : '',
         aiApiMode: settings.aiApiMode === 'plamo_pfml3' || settings.aiApiMode === 'openai_chat' ? settings.aiApiMode : 'auto',
+        aiAutoStart: true,
+        aiServerExecutable: typeof settings.aiServerExecutable === 'string' ? settings.aiServerExecutable : "D:\\software\\llama-vulkan-x64\\llama.exe",
+        aiServerHost: typeof settings.aiServerHost === 'string' && settings.aiServerHost ? settings.aiServerHost : '127.0.0.1',
+        aiTranslationModelPath: typeof settings.aiTranslationModelPath === 'string' ? settings.aiTranslationModelPath : "D:\\software\\crispasr-vulkan\\models\\plamo-3-translate-0.8b-Q4_K_M.gguf",
+        aiTranslationPort: Number.isInteger(settings.aiTranslationPort) ? settings.aiTranslationPort : 8090,
+        aiTranslationArgs: typeof settings.aiTranslationArgs === 'string' ? settings.aiTranslationArgs : "-m \"{model}\" --host {host} --port {port} -ngl 99 -c 8192 --alias {model_name}",
+        aiSummaryModelPath: typeof settings.aiSummaryModelPath === 'string' ? settings.aiSummaryModelPath : "C:\\Users\\dxb\\AppData\\Local\\hy-mt-browser-host\\models\\mt3-llama-1.0.2.gguf",
+        aiSummaryPort: Number.isInteger(settings.aiSummaryPort) ? settings.aiSummaryPort : 8091,
+        aiSummaryArgs: typeof settings.aiSummaryArgs === 'string' ? settings.aiSummaryArgs : "-m \"{model}\" --host {host} --port {port} -ngl 99 -c 8192 --alias {model_name}",
       });
       setApiKey(getSessionApiKey());
       applyAppearance(settings.appearanceMode || 'light');
@@ -238,31 +256,14 @@ export const SettingsModal: React.FC<Props> = ({ onClose }) => {
             </section>
 
             <section>
-              <h3 className="settings-section-title"><Languages size={14} /> AI 翻译配置</h3>
+              <h3 className="settings-section-title"><Languages size={14} /> AI 翻译与摘要</h3>
               <div className="settings-card">
-                <div className="col gap-10">
-                  <div>
-                    <label className="text-sm text-secondary fw-500">API Base URL</label>
-                    <input value={local.aiBaseUrl} onChange={(e) => setLocal((s) => ({ ...s, aiBaseUrl: e.target.value }))} placeholder="http://127.0.0.1:8090/v1" className="field-input field-input--xs" spellCheck={false} />
-                  </div>
-                  <div>
-                    <label className="text-sm text-secondary fw-500">模型名称（Model）</label>
-                    <input value={local.aiModel} onChange={(e) => setLocal((s) => ({ ...s, aiModel: e.target.value }))} placeholder="填写 llama.cpp /v1/models 返回的模型 ID" className="field-input field-input--xs" spellCheck={false} />
-                  </div>
-                  <div>
-                    <label className="text-sm text-secondary fw-500">模型接口协议</label>
-                    <select value={local.aiApiMode} onChange={(e) => setLocal((s) => ({ ...s, aiApiMode: e.target.value }))} className="field-input field-input--xs">
-                      <option value="auto">自动判断（模型名含 PLaMo 时使用 PFML3）</option>
-                      <option value="plamo_pfml3">PLaMo 3 Translate（原生 PFML3 /v1/completions）</option>
-                      <option value="openai_chat">通用 OpenAI 兼容（/v1/chat/completions）</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="text-sm text-secondary fw-500"><KeyRound size={13} /> API Key <span className="text-muted fw-400">（可留空）</span></label>
-                    <input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="本地 llama.cpp 通常留空" className="field-input field-input--xs" autoComplete="off" />
-                  </div>
-                  <p className="text-xs text-muted">固定翻译方向：英文 → 简体中文。PLaMo 3 Translate 请选择 PFML3；Qwen、Llama、Mistral 等其他模型请选择通用 OpenAI 兼容协议（服务端需提供对应 API）。API Key 不会写入设置文件，仅在本次应用运行期间保留；保存后，选中文字即可自动翻译。</p>
-                </div>
+                <p className="text-sm text-secondary">
+                  本地模型不需要在这里填写 API 地址、端口或命令行参数。使用选区旁的「翻译」或「摘要」浮窗，点击顶部模型图标，依次选择 GGUF 模型文件和 llama 启动程序。程序会自动保存路径，以后直接启动对应模型；文件移动或更换时，再点击模型图标重新选择即可。
+                </p>
+                <p className="text-xs text-muted">
+                  翻译与摘要分别记住自己的 GGUF 文件，但共用 llama 启动程序。服务地址、端口和启动参数由程序自动管理。启动程序需要支持本地 HTTP Server 模式。
+                </p>
               </div>
             </section>
 

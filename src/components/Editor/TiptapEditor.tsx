@@ -70,6 +70,7 @@ export const TiptapEditor: React.FC = () => {
   const [showImageDialog, setShowImageDialog] = useState(false);
   const [translation, setTranslation] = useState<{
     tabId: string; from: number; to: number; text: string; docJSON: string;
+    mode: 'translate' | 'summarize';
     position: { left: number; top: number };
   } | null>(null);
   const editorRef = useRef<any>(null);
@@ -384,7 +385,7 @@ export const TiptapEditor: React.FC = () => {
     }
   }, [editor]);
 
-  const openTranslation = useCallback(() => {
+  const openSelectionAi = useCallback((mode: 'translate' | 'summarize') => {
     if (!editor || !activeTabIdRef.current) return;
     const { from, to, empty } = editor.state.selection;
     if (empty) return;
@@ -401,6 +402,7 @@ export const TiptapEditor: React.FC = () => {
       to,
       text: editor.state.doc.textBetween(from, to, '\n'),
       docJSON: JSON.stringify(editor.state.doc.toJSON()),
+      mode,
       position: { left, top },
     });
   }, [editor]);
@@ -712,6 +714,7 @@ export const TiptapEditor: React.FC = () => {
         {translation && (
           <TranslationDialog
             sourceText={translation.text}
+            mode={translation.mode}
             position={translation.position}
             onClose={() => setTranslation(null)}
             onApply={(translatedText) => {
@@ -764,7 +767,8 @@ export const TiptapEditor: React.FC = () => {
           <EditorBubbleMenu
             editor={editor}
             onToggleCodeBlock={toggleSmartCodeBlock}
-            onTranslate={openTranslation}
+            onTranslate={() => openSelectionAi('translate')}
+            onSummarize={() => openSelectionAi('summarize')}
           />
 
         <EditorContent 

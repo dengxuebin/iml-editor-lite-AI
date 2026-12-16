@@ -6,6 +6,7 @@ on:
       - ai-translation-portable
       - fix/plamo-pfml3-zh-translation
       - fix/plamo-llama-content-response
+      - feat/selection-ai-summary
 
 permissions:
   contents: read
