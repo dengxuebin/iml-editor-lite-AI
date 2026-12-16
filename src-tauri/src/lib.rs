@@ -1263,7 +1263,7 @@ fn ensure_ai_server(app: &AppHandle, request: &AiTranslateRequest) -> Result<(),
         ))
     } else {
         Err(format!(
-            "模型服务已启动，但 120 秒内 http://127.0.0.1:{}/v1/models 仍未就绪。实际启动程序：{}。启动日志（最近内容）：\\n{}\\n\\n完整日志文件：{}",
+            "模型服务已启动，但 120 秒内 http://127.0.0.1:{}/v1/models 仍未就绪。实际启动程序：{}。启动日志（最近内容）：\n{}\n\n完整日志文件：{}",
             request.server_port,
             launch_executable.display(),
             log_tail,
