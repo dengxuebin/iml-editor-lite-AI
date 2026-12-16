@@ -81,9 +81,6 @@ export const TranslationDialog: React.FC<TranslationDialogProps> = ({
 }) => {
   const taskLabel = mode === 'summarize' ? '摘要' : '翻译';
   const outputLabel = mode === 'summarize' ? '摘要' : '译文';
-  const selectedModelPath = mode === 'summarize'
-    ? configModelPathPlaceholder(mode)
-    : configModelPathPlaceholder(mode);
   const [config, setConfig] = useState<AiConfig>({
     translationModelPath: DEFAULT_TRANSLATION_MODEL,
     summaryModelPath: DEFAULT_SUMMARY_MODEL,
