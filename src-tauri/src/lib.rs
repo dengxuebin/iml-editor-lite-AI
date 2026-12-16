@@ -1252,10 +1252,24 @@ fn ensure_ai_server(app: &AppHandle, request: &AiTranslateRequest) -> Result<(),
         std::thread::sleep(Duration::from_millis(250));
     }
 
-    Err(format!(
-        "模型服务已启动，但 120 秒内 http://127.0.0.1:{}/v1/models 仍未就绪。请确认启动程序支持 HTTP Server 模式，并检查参数模板。",
-        request.server_port
-    ))
+    let log_path = ai_server_log_path(request.server_port);
+    let log_tail = read_ai_server_log_tail(&log_path);
+    if log_tail.trim().is_empty() {
+        Err(format!(
+            "模型服务已启动，但 120 秒内 http://127.0.0.1:{}/v1/models 仍未就绪。实际启动程序：{}。请确认它支持 HTTP Server 模式。启动日志：{}",
+            request.server_port,
+            launch_executable.display(),
+            log_path.display()
+        ))
+    } else {
+        Err(format!(
+            "模型服务已启动，但 120 秒内 http://127.0.0.1:{}/v1/models 仍未就绪。实际启动程序：{}。启动日志（最近内容）：\\n{}\\n\\n完整日志文件：{}",
+            request.server_port,
+            launch_executable.display(),
+            log_tail,
+            log_path.display()
+        ))
+    }
 }
 
 /// PLaMo 使用原生 PFML3 Completions；其他模型使用 OpenAI Chat Completions 兼容接口。
