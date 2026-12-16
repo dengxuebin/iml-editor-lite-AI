@@ -61,11 +61,6 @@ export const SettingsModal: React.FC<Props> = ({ onClose }) => {
     if (!isOpen) return;
     window.api.app.getSettings().then((settings: any) => {
       if (!settings) return;
-      // Migration: legacy settings used one shared API URL/model and may have aiAutoStart=false.
-      // When the new task-specific model profiles are absent, enable per-task auto-start once.
-      const hasTaskModelProfiles =
-        typeof settings.aiTranslationModelPath === 'string' &&
-        typeof settings.aiSummaryModelPath === 'string';
       setLocal({
         appearanceMode: settings.appearanceMode || 'light',
         startupBehavior: settings.startupBehavior === 'restore' ? 'restore' : 'blank',
@@ -80,7 +75,7 @@ export const SettingsModal: React.FC<Props> = ({ onClose }) => {
         aiBaseUrl: typeof settings.aiBaseUrl === 'string' && settings.aiBaseUrl ? settings.aiBaseUrl : 'http://127.0.0.1:8090/v1',
         aiModel: typeof settings.aiModel === 'string' ? settings.aiModel : '',
         aiApiMode: settings.aiApiMode === 'plamo_pfml3' || settings.aiApiMode === 'openai_chat' ? settings.aiApiMode : 'auto',
-        aiAutoStart: hasTaskModelProfiles ? settings.aiAutoStart === true : true,
+        aiAutoStart: true,
         aiServerExecutable: typeof settings.aiServerExecutable === 'string' ? settings.aiServerExecutable : "D:\\software\\llama-vulkan-x64\\llama.exe",
         aiServerHost: typeof settings.aiServerHost === 'string' && settings.aiServerHost ? settings.aiServerHost : '127.0.0.1',
         aiTranslationModelPath: typeof settings.aiTranslationModelPath === 'string' ? settings.aiTranslationModelPath : "D:\\software\\crispasr-vulkan\\models\\plamo-3-translate-0.8b-Q4_K_M.gguf",
