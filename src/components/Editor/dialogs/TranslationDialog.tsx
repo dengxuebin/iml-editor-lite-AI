@@ -63,13 +63,13 @@ function makeAiRequest(config: AiConfig, mode: 'translate' | 'summarize', text: 
 
 function configFromSettings(settings: any): AiConfig {
   return {
-    translationModelPath: typeof settings?.aiTranslationModelPath === 'string'
+    translationModelPath: typeof settings?.aiTranslationModelPath === 'string' && settings.aiTranslationModelPath.trim()
       ? settings.aiTranslationModelPath
       : DEFAULT_TRANSLATION_MODEL,
-    summaryModelPath: typeof settings?.aiSummaryModelPath === 'string'
+    summaryModelPath: typeof settings?.aiSummaryModelPath === 'string' && settings.aiSummaryModelPath.trim()
       ? settings.aiSummaryModelPath
       : DEFAULT_SUMMARY_MODEL,
-    serverExecutable: typeof settings?.aiServerExecutable === 'string'
+    serverExecutable: typeof settings?.aiServerExecutable === 'string' && settings.aiServerExecutable.trim()
       ? settings.aiServerExecutable
       : DEFAULT_LLAMA_EXE,
   };
@@ -89,6 +89,7 @@ export const TranslationDialog: React.FC<TranslationDialogProps> = ({
   const [translated, setTranslated] = useState('');
   const [loading, setLoading] = useState(true);
   const [pickingModel, setPickingModel] = useState(false);
+  const [configReady, setConfigReady] = useState(false);
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -189,6 +190,7 @@ export const TranslationDialog: React.FC<TranslationDialogProps> = ({
         if (!active) return;
         const nextConfig = configFromSettings(settings);
         setConfig(nextConfig);
+        setConfigReady(true);
         const modelPath = mode === 'summarize'
           ? nextConfig.summaryModelPath
           : nextConfig.translationModelPath;
@@ -267,7 +269,7 @@ export const TranslationDialog: React.FC<TranslationDialogProps> = ({
           type="button"
           className="btn btn-ghost btn-sm"
           onClick={() => void chooseModelFiles()}
-          disabled={pickingModel}
+          disabled={pickingModel || !configReady}
           title="选择或更换 GGUF 模型和 llama 启动程序"
           style={{ maxWidth: 170, minWidth: 0 }}
         >
