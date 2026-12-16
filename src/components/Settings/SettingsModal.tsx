@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, Moon, Sun, Monitor, Palette, Power, Save, Trash2, AlertTriangle, Coffee, Type, ImageDown, FileImage, Link2, SpellCheck, Captions, Languages, KeyRound, Play } from 'lucide-react';
+import { X, Moon, Sun, Monitor, Palette, Power, Save, Trash2, AlertTriangle, Coffee, Type, ImageDown, FileImage, Link2, SpellCheck, Captions, Languages } from 'lucide-react';
 import { getSessionApiKey, setSessionApiKey } from '../../shared/aiSession';
 import { useAppStore, THEME_PRESETS, EDITOR_FONTS, PAGE_WIDTHS, DEFAULT_EDITOR_PREFS, normalizeEditorPrefs, applyEditorPrefs, normalizeImageStorage, type EditorPrefs, type ImageStorage } from '../../stores/appStore';
 import { useShallow } from 'zustand/react/shallow';
@@ -80,7 +80,7 @@ export const SettingsModal: React.FC<Props> = ({ onClose }) => {
         aiBaseUrl: typeof settings.aiBaseUrl === 'string' && settings.aiBaseUrl ? settings.aiBaseUrl : 'http://127.0.0.1:8090/v1',
         aiModel: typeof settings.aiModel === 'string' ? settings.aiModel : '',
         aiApiMode: settings.aiApiMode === 'plamo_pfml3' || settings.aiApiMode === 'openai_chat' ? settings.aiApiMode : 'auto',
-        autoStart: hasTaskModelProfiles ? settings.aiAutoStart === true : true,
+        aiAutoStart: hasTaskModelProfiles ? settings.aiAutoStart === true : true,
         aiServerExecutable: typeof settings.aiServerExecutable === 'string' ? settings.aiServerExecutable : "D:\\software\\llama-vulkan-x64\\llama.exe",
         aiServerHost: typeof settings.aiServerHost === 'string' && settings.aiServerHost ? settings.aiServerHost : '127.0.0.1',
         aiTranslationModelPath: typeof settings.aiTranslationModelPath === 'string' ? settings.aiTranslationModelPath : "D:\\software\\crispasr-vulkan\\models\\plamo-3-translate-0.8b-Q4_K_M.gguf",
@@ -133,22 +133,6 @@ export const SettingsModal: React.FC<Props> = ({ onClose }) => {
       </label>
     </div>
   );
-  const chooseAiServerExecutable = async () => {
-    const filters = window.api.app.platform === 'win32'
-      ? [{ name: 'Windows 可执行程序', extensions: ['exe'] }]
-      : undefined;
-    const picked = await window.api.dialog.open({ properties: ['openFile'], filters });
-    if (picked?.[0]) setLocal((current) => ({ ...current, aiServerExecutable: picked[0] }));
-  };
-
-  const chooseAiModelPath = async (field: 'aiTranslationModelPath' | 'aiSummaryModelPath') => {
-    const picked = await window.api.dialog.open({
-      properties: ['openFile'],
-      filters: [{ name: '本地模型文件', extensions: ['gguf', 'bin', 'safetensors', 'ggml'] }],
-    });
-    if (picked?.[0]) setLocal((current) => ({ ...current, [field]: picked[0] }));
-  };
-
   const handleClearSession = () => {
     if (window.confirm('这会清空上次的现场：打开着的标签页、还没保存的修改、最近打开的记录。磁盘上的文件不受影响。\n确认后窗口会立即重载，要继续吗？')) {
       // 会话只存在于主窗口，这里通知主窗口清空并重载
@@ -277,97 +261,14 @@ export const SettingsModal: React.FC<Props> = ({ onClose }) => {
             </section>
 
             <section>
-              <h3 className="settings-section-title"><Languages size={14} /> AI 翻译与摘要配置</h3>
+              <h3 className="settings-section-title"><Languages size={14} /> AI 翻译与摘要</h3>
               <div className="settings-card">
-                <div className="col gap-10">
-                  <div>
-                    <label className="text-sm text-secondary fw-500">手动 / 远程 API Base URL（关闭自动启动时使用）</label>
-                    <input value={local.aiBaseUrl} onChange={(e) => setLocal((s) => ({ ...s, aiBaseUrl: e.target.value }))} placeholder="http://127.0.0.1:8090/v1" className="field-input field-input--xs" spellCheck={false} />
-                  </div>
-                  <div>
-                    <label className="text-sm text-secondary fw-500">手动 / 远程模型名称（Model）</label>
-                    <input value={local.aiModel} onChange={(e) => setLocal((s) => ({ ...s, aiModel: e.target.value }))} placeholder="填写 llama.cpp /v1/models 返回的模型 ID" className="field-input field-input--xs" spellCheck={false} />
-                  </div>
-                  <div>
-                    <label className="text-sm text-secondary fw-500">模型接口协议</label>
-                    <select value={local.aiApiMode} onChange={(e) => setLocal((s) => ({ ...s, aiApiMode: e.target.value }))} className="field-input field-input--xs">
-                      <option value="auto">自动判断（仅 PLaMo Translate 使用 PFML3）</option>
-                      <option value="plamo_pfml3">PLaMo 3 Translate（原生 PFML3 /v1/completions）</option>
-                      <option value="openai_chat">通用 OpenAI 兼容（/v1/chat/completions）</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="text-sm text-secondary fw-500"><KeyRound size={13} /> API Key <span className="text-muted fw-400">（可留空）</span></label>
-                    <input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="本地 llama.cpp 通常留空" className="field-input field-input--xs" autoComplete="off" />
-                  </div>
-                  <div className="settings-divider" />
-                  <div className="settings-row">
-                    <div className="settings-row__label">
-                      <Play size={18} color="var(--text-muted)" />
-                      <div>
-                        <div className="settings-row__title">点击 AI 操作时自动启动本地模型</div>
-                        <div className="settings-row__desc">先检查 API 是否可用；未启动时运行下方程序并等待模型就绪</div>
-                      </div>
-                    </div>
-                    <label className={`toggle ${local.aiAutoStart ? 'toggle--on' : ''}`}>
-                      <input type="checkbox" checked={local.aiAutoStart} onChange={(e) => setLocal((current) => ({ ...current, aiAutoStart: e.target.checked }))} />
-                      <span className="toggle__track"><span className="toggle__thumb" /></span>
-                    </label>
-                  </div>
-                  {local.aiAutoStart && (
-                    <div className="col gap-12">
-                      <div>
-                        <label className="text-sm text-secondary fw-500">模型服务启动程序（通用引擎）</label>
-                        <div className="row gap-8">
-                          <input value={local.aiServerExecutable} onChange={(e) => setLocal((current) => ({ ...current, aiServerExecutable: e.target.value }))} placeholder="选择 llama-server.exe 或兼容 HTTP Server 的启动程序" className="field-input field-input--xs" spellCheck={false} />
-                          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void chooseAiServerExecutable()}>选择…</button>
-                        </div>
-                        <p className="text-xs text-muted">需要支持 HTTP Server 模式的可执行文件。标准 llama.cpp 通常提供 llama-server.exe；若使用自定义 llama.exe，请确认它接受下方参数并提供对应 API。</p>
-                      </div>
-                      <div>
-                        <label className="text-sm text-secondary fw-500">本机监听地址（仅限 127.0.0.1 / localhost）</label>
-                        <input value={local.aiServerHost} onChange={(e) => setLocal((current) => ({ ...current, aiServerHost: e.target.value }))} placeholder="127.0.0.1" className="field-input field-input--xs" spellCheck={false} />
-                      </div>
-                      <div className="settings-divider" />
-                      <div className="col gap-8">
-                        <div className="settings-section-title">翻译任务：PLaMo</div>
-                        <label className="text-sm text-secondary fw-500">翻译模型文件路径</label>
-                        <div className="row gap-8">
-                          <input value={local.aiTranslationModelPath} onChange={(e) => setLocal((current) => ({ ...current, aiTranslationModelPath: e.target.value }))} placeholder="选择 PLaMo .gguf 模型文件" className="field-input field-input--xs" spellCheck={false} />
-                          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void chooseAiModelPath('aiTranslationModelPath')}>选择…</button>
-                        </div>
-                        <div>
-                          <label className="text-sm text-secondary fw-500">翻译服务端口</label>
-                          <input type="number" min={1} max={65535} value={local.aiTranslationPort} onChange={(e) => setLocal((current) => ({ ...current, aiTranslationPort: Number(e.target.value) || 8090 }))} className="field-input field-input--xs" />
-                        </div>
-                        <div>
-                          <label className="text-sm text-secondary fw-500">翻译启动参数模板</label>
-                          <textarea value={local.aiTranslationArgs} onChange={(e) => setLocal((current) => ({ ...current, aiTranslationArgs: e.target.value }))} className="field-input field-input--xs" rows={2} spellCheck={false} />
-                        </div>
-                      </div>
-                      <div className="settings-divider" />
-                      <div className="col gap-8">
-                        <div className="settings-section-title">摘要任务：MT3 / 通用模型</div>
-                        <label className="text-sm text-secondary fw-500">摘要模型文件路径</label>
-                        <div className="row gap-8">
-                          <input value={local.aiSummaryModelPath} onChange={(e) => setLocal((current) => ({ ...current, aiSummaryModelPath: e.target.value }))} placeholder="选择摘要使用的 GGUF 模型文件" className="field-input field-input--xs" spellCheck={false} />
-                          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void chooseAiModelPath('aiSummaryModelPath')}>选择…</button>
-                        </div>
-                        <div>
-                          <label className="text-sm text-secondary fw-500">摘要服务端口</label>
-                          <input type="number" min={1} max={65535} value={local.aiSummaryPort} onChange={(e) => setLocal((current) => ({ ...current, aiSummaryPort: Number(e.target.value) || 8091 }))} className="field-input field-input--xs" />
-                        </div>
-                        <div>
-                          <label className="text-sm text-secondary fw-500">摘要启动参数模板</label>
-                          <textarea value={local.aiSummaryArgs} onChange={(e) => setLocal((current) => ({ ...current, aiSummaryArgs: e.target.value }))} className="field-input field-input--xs" rows={2} spellCheck={false} />
-                        </div>
-                        <p className="text-xs text-muted">官方 Hy-MT3 是专用翻译模型，摘要能力未经官方保证。这里保留可编辑路径，建议摘要改用 Qwen、Llama 等通用指令模型。</p>
-                      </div>
-                      <p className="text-xs text-muted">参数模板支持 {'{model}'}、{'{host}'}、{'{port}'}、{'{model_name}'}。模型路径会作为一个独立参数传入，含空格也不会拆开。两个任务使用不同端口，应用会自动将对应 API 地址传给翻译或摘要请求。</p>
-                    </div>
-                  )}
-                  <p className="text-xs text-muted">自动启动时，翻译使用 PLaMo 模型文件和 PFML3 协议；摘要使用摘要模型文件和 Chat Completions。关闭自动启动后，两项操作共用上方手动 / 远程 API 设置。注意：标准 llama.cpp 通常使用 llama-server.exe；请选择支持 HTTP Server 模式的程序。API Key 不会写入设置文件，仅在本次应用运行期间保留。</p>
-                </div>
+                <p className="text-sm text-secondary">
+                  本地模型不需要在这里填写 API 地址、端口或命令行参数。使用选区旁的「翻译」或「摘要」浮窗，点击顶部模型图标，依次选择 GGUF 模型文件和 llama 启动程序。程序会自动保存路径，以后直接启动对应模型；文件移动或更换时，再点击模型图标重新选择即可。
+                </p>
+                <p className="text-xs text-muted">
+                  翻译与摘要分别记住自己的 GGUF 文件，但共用 llama 启动程序。服务地址、端口和启动参数由程序自动管理。启动程序需要支持本地 HTTP Server 模式。
+                </p>
               </div>
             </section>
 
