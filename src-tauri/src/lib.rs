@@ -7,7 +7,7 @@
 use std::{
     collections::{HashMap, HashSet},
     fs,
-    io::{Read, Seek, SeekFrom},
+    io::{Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{atomic::{AtomicBool, Ordering}, mpsc, Mutex},
@@ -1049,6 +1049,45 @@ fn ai_server_ready(base_url: &str, api_key: &str) -> bool {
     })
 }
 
+
+/// If the user selected the common llama.exe CLI, prefer the sibling llama-server.exe
+/// when present. The server binary is the one that accepts --host/--port and exposes HTTP.
+fn resolve_ai_server_executable(selected: &str) -> PathBuf {
+    let selected_path = PathBuf::from(selected);
+    let selected_name = selected_path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if selected_name == "llama.exe" || selected_name == "llama-cli.exe" {
+        if let Some(parent) = selected_path.parent() {
+            let server_candidate = parent.join("llama-server.exe");
+            if server_candidate.is_file() {
+                return server_candidate;
+            }
+        }
+    }
+    selected_path
+}
+
+fn ai_server_log_path(port: u16) -> PathBuf {
+    std::env::temp_dir().join(format!("iml-editor-ai-server-{port}.log"))
+}
+
+fn read_ai_server_log_tail(path: &Path) -> String {
+    let Ok(contents) = fs::read_to_string(path) else {
+        return String::new();
+    };
+    let mut lines = contents.lines().rev().take(60).collect::<Vec<_>>();
+    lines.reverse();
+    let tail = lines.join("\n");
+    if tail.chars().count() > 12_000 {
+        tail.chars().rev().take(12_000).collect::<String>().chars().rev().collect()
+    } else {
+        tail
+    }
+}
+
 /// 点击翻译/摘要时检查本地服务；每种任务按自己的模型路径与端口启动并缓存进程。
 fn ensure_ai_server(app: &AppHandle, request: &AiTranslateRequest) -> Result<(), String> {
     if !request.auto_start {
@@ -1064,6 +1103,10 @@ fn ensure_ai_server(app: &AppHandle, request: &AiTranslateRequest) -> Result<(),
     }
     if !Path::new(executable).is_file() {
         return Err(format!("找不到模型服务程序：{executable}"));
+    }
+    let launch_executable = resolve_ai_server_executable(executable);
+    if !launch_executable.is_file() {
+        return Err(format!("找不到模型服务程序：{}", launch_executable.display()));
     }
     let model_path = request.model_path.trim();
     if model_path.is_empty() {
@@ -1081,7 +1124,7 @@ fn ensure_ai_server(app: &AppHandle, request: &AiTranslateRequest) -> Result<(),
     }
 
     let state = app.state::<AppState>();
-    let process_key = format!("{base_url}|{model_path}|{executable}|{}", request.server_args);
+    let process_key = format!("{base_url}|{model_path}|{}|{}", launch_executable.display(), request.server_args);
     let port_prefix = format!("{base_url}|");
 
     // 启动锁只保护检查/创建过程；等待模型就绪时释放，退出事件随时可以结束子进程。
@@ -1134,12 +1177,25 @@ fn ensure_ai_server(app: &AppHandle, request: &AiTranslateRequest) -> Result<(),
                 host,
                 request.server_port,
             )?;
-            let mut command = Command::new(executable);
+            // Keep the server's stdout/stderr so an early exit (e.g. CLI/server mismatch,
+            // unsupported flags, missing Vulkan DLL, or invalid GGUF) shows the real reason.
+            let log_path = ai_server_log_path(request.server_port);
+            let mut log_file = fs::File::create(&log_path)
+                .map_err(|e| format!("无法创建模型启动日志 {}：{e}", log_path.display()))?;
+            let _ = writeln!(
+                log_file,
+                "Executable: {}\nModel: {}\nArguments: {:?}\n",
+                launch_executable.display(),
+                model_path,
+                args
+            );
+            let stdout_log = log_file.try_clone().map_err(err)?;
+            let mut command = Command::new(&launch_executable);
             command
                 .args(args)
                 .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null());
+                .stdout(Stdio::from(stdout_log))
+                .stderr(Stdio::from(log_file));
             #[cfg(windows)]
             {
                 use std::os::windows::process::CommandExt;
@@ -1153,6 +1209,11 @@ fn ensure_ai_server(app: &AppHandle, request: &AiTranslateRequest) -> Result<(),
                 Path::new(model_path).file_name().and_then(|n| n.to_str()).unwrap_or("model"),
                 child.id(),
                 request.server_port
+            );
+            eprintln!(
+                "[ai-server] executable={} log={}",
+                launch_executable.display(),
+                ai_server_log_path(request.server_port).display()
             );
             state.ai_server_children.lock().map_err(err)?.insert(process_key.clone(), child);
         }
@@ -1174,7 +1235,18 @@ fn ensure_ai_server(app: &AppHandle, request: &AiTranslateRequest) -> Result<(),
             };
             if let Some(status) = child.try_wait().map_err(err)? {
                 children.remove(&process_key);
-                return Err(format!("模型服务启动后退出（{status}）。请检查启动程序、模型路径和参数。"));
+                let log_path = ai_server_log_path(request.server_port);
+                let log_tail = read_ai_server_log_tail(&log_path);
+                if log_tail.trim().is_empty() {
+                    return Err(format!(
+                        "模型服务启动后退出（{status}）。未读取到启动日志，日志文件：{}。如果你选择的是 llama.exe，请确认同目录有 llama-server.exe，或直接选择 llama-server.exe。",
+                        log_path.display()
+                    ));
+                }
+                return Err(format!(
+                    "模型服务启动后退出（{status}）。启动日志（最近内容）：\n{log_tail}\n\n完整日志文件：{}",
+                    log_path.display()
+                ));
             }
         }
         std::thread::sleep(Duration::from_millis(250));
@@ -1435,6 +1507,23 @@ mod ai_translation_tests {
     #[test]
     fn server_args_require_model_host_and_port_placeholders() {
         assert!(expand_server_args("-m model.gguf --port 8090", "model.gguf", "127.0.0.1", 8090).is_err());
+    }
+
+    #[test]
+    fn selected_llama_cli_prefers_sibling_http_server_binary() {
+        let folder = std::env::temp_dir().join(format!("iml-ai-server-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&folder);
+        fs::create_dir_all(&folder).unwrap();
+        let cli = folder.join("llama.exe");
+        let server = folder.join("llama-server.exe");
+        fs::write(&cli, b"test").unwrap();
+        fs::write(&server, b"test").unwrap();
+
+        assert_eq!(resolve_ai_server_executable(cli.to_str().unwrap()), server);
+
+        fs::remove_file(&server).unwrap();
+        assert_eq!(resolve_ai_server_executable(cli.to_str().unwrap()), cli);
+        let _ = fs::remove_dir_all(&folder);
     }
 
     #[test]
