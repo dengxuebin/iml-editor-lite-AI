@@ -18,9 +18,9 @@ interface AiConfig {
   serverExecutable: string;
 }
 
-const DEFAULT_TRANSLATION_MODEL = String.raw\`D:\software\crispasr-vulkan\models\plamo-3-translate-0.8b-Q4_K_M.gguf\`;
-const DEFAULT_SUMMARY_MODEL = String.raw\`C:\Users\dxb\AppData\Local\hy-mt-browser-host\models\mt3-llama-1.0.2.gguf\`;
-const DEFAULT_LLAMA_EXE = String.raw\`D:\software\llama-vulkan-x64\llama.exe\`;
+const DEFAULT_TRANSLATION_MODEL = String.raw`D:\software\crispasr-vulkan\models\plamo-3-translate-0.8b-Q4_K_M.gguf`;
+const DEFAULT_SUMMARY_MODEL = String.raw`C:\Users\dxb\AppData\Local\hy-mt-browser-host\models\mt3-llama-1.0.2.gguf`;
+const DEFAULT_LLAMA_EXE = String.raw`D:\software\llama-vulkan-x64\llama.exe`;
 const TRANSLATION_PORT = 8090;
 const SUMMARY_PORT = 8091;
 // 端口、API 地址和启动参数由程序内部管理，不要求用户填写。
@@ -44,7 +44,7 @@ function makeAiRequest(config: AiConfig, mode: 'translate' | 'summarize', text: 
       ? 'plamo_pfml3' as const
       : 'openai_chat' as const;
   const port = isSummary ? SUMMARY_PORT : TRANSLATION_PORT;
-  const baseUrl = \`http://127.0.0.1:\${port}\${apiMode === 'plamo_pfml3' ? '' : '/v1'}\`;
+  const baseUrl = `http://127.0.0.1:${port}${apiMode === 'plamo_pfml3' ? '' : '/v1'}`;
 
   return {
     baseUrl,
